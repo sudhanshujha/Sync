@@ -1,0 +1,77 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Check the tag matches app.__version__
+        shell: pwsh
+        run: |
+          $version = python -c "import app; print(app.__version__)"
+          if ("v$version" -ne "${{ github.ref_name }}") {
+            throw "Tag ${{ github.ref_name }} does not match app/__init__.py version $version"
+          }
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+          python -m playwright install chromium
+
+      - name: Run tests
+        run: python -m pytest -q
+
+      - name: Build Wavelength.exe
+        shell: cmd
+        run: build-exe.bat
+
+      - name: Smoke-test the exe
+        shell: pwsh
+        run: |
+          $out = & .\dist\Wavelength.exe --version
+          Write-Host $out
+          if ($out -notmatch [regex]::Escape("${{ github.ref_name }}".Substring(1))) { throw "Unexpected --version output: $out" }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $zip = "Wavelength-${{ github.ref_name }}-windows.zip"
+          Compress-Archive -Path dist\Wavelength.exe, README.md, LICENSE -DestinationPath "dist\$zip"
+          "ZIP=dist/$zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Wavelength ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            dist/Wavelength.exe
+            ${{ env.ZIP }}
+          body: |
+            ## Download
+
+            Download **Wavelength.exe** below and double-click it. Nothing else needs installing.
+            (Or download the `.zip`, which also contains the README.)
+
+            1. If Windows shows "Windows protected your PC", click **More info → Run anyway**.
+               The exe isn't code-signed, so SmartScreen warns about it the first time.
+            2. When the firewall asks, tick **Private networks** and click **Allow**.
+            3. On a phone or other device on the same Wi-Fi, open the address shown in the window
+               (or scan its QR code) and tap play.
+
+            Needs Windows 10 or 11.
