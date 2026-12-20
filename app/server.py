@@ -22,6 +22,7 @@ SPEAKER = web.AppKey("speaker", object)
 LIST_SOURCES = web.AppKey("list_sources", object)
 LISTEN_URLS = web.AppKey("listen_urls", list)
 SOCKETS = web.AppKey("sockets", set)
+ALLOWED_HOSTS = web.AppKey("allowed_hosts", frozenset)
 
 
 def web_dir():
@@ -39,6 +40,42 @@ def is_local(request) -> bool:
     return (mapped or addr).is_loopback
 
 
+def host_name(host) -> str:
+    """The name part of a Host header ('192.168.1.5:8765' -> '192.168.1.5', '[::1]:80' -> '::1'), lowercased."""
+    try:
+        return urlsplit("//" + (host or "")).hostname or ""
+    except ValueError:
+        return ""
+
+
+def allowed_hosts(listen_urls=(), extra=()):
+    """Names this server answers to. Anything else is a DNS-rebinding attempt or a misdirected request."""
+    names = {"localhost", "127.0.0.1", "::1"}
+    names.update(host_name(urlsplit(u).netloc) for u in listen_urls)
+    names.update(n.lower() for n in extra if n)
+    names.discard("")
+    return frozenset(names)
+
+
+def same_origin(request) -> bool:
+    """True when the request carries no Origin (not from a browser page) or one matching the Host it was sent to."""
+    origin = request.headers.get("Origin")
+    if origin is None:
+        return True
+    try:
+        return urlsplit(origin).netloc.lower() == request.host.lower()
+    except ValueError:
+        return False
+
+
+@web.middleware
+async def check_host(request, handler):
+    """Refuse requests whose Host isn't one of ours, so a page on another site can't rebind its name to us."""
+    if host_name(request.host) not in request.app[ALLOWED_HOSTS]:
+        raise web.HTTPMisdirectedRequest(text="Unknown host name.")
+    return await handler(request)
+
+
 def local_only(handler):
     """Only the PC itself may use the control page and API. Changing requests must be JSON from the same origin."""
     @functools.wraps(handler)
@@ -46,8 +83,7 @@ def local_only(handler):
         if not is_local(request):
             raise web.HTTPForbidden(text="The control page only works on the PC that runs Wavelength.")
         if request.method != "GET":
-            origin = request.headers.get("Origin")
-            if origin is not None and urlsplit(origin).netloc != request.host:
+            if not same_origin(request):
                 raise web.HTTPForbidden(text="Cross-site request refused.")
             if request.method in ("POST", "PATCH") and request.content_type != "application/json":
                 raise web.HTTPUnsupportedMediaType(text="Send JSON with Content-Type: application/json.")
@@ -159,6 +195,8 @@ def handle_client_message(manager, channel, listener, text):
 
 
 async def handle_ws(request):
+    if not same_origin(request):     # a page on another site must not be able to listen in
+        raise web.HTTPForbidden(text="Cross-site connection refused.")
     manager = request.app[MANAGER]
     channel = manager.resolve(request.query.get("channel", ""))
     ws = web.WebSocketResponse(heartbeat=10)
@@ -205,12 +243,14 @@ async def close_sockets(app):
         await ws.close(code=WSCloseCode.GOING_AWAY, message=b"Server shutting down")
 
 
-def create_app(manager, speaker=None, list_sources=None, listen_urls=()):
-    app = web.Application()
+def create_app(manager, speaker=None, list_sources=None, listen_urls=(), extra_hosts=()):
+    """extra_hosts: more names the server may be reached by, such as the PC's own hostname."""
+    app = web.Application(middlewares=[check_host])
     app[MANAGER] = manager
     app[SPEAKER] = speaker
     app[LIST_SOURCES] = list_sources or (lambda: [])
     app[LISTEN_URLS] = list(listen_urls)
+    app[ALLOWED_HOSTS] = allowed_hosts(listen_urls, extra_hosts)
     app[SOCKETS] = set()
     app.router.add_get("/", handle_index)
     app.router.add_get("/control", handle_control)

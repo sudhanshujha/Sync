@@ -211,3 +211,50 @@ def test_remote_callers_are_forbidden():
         with pytest.raises(web.HTTPForbidden):
             await api_state(request_from("192.168.1.20"))
     asyncio.run(go())
+
+
+def test_websocket_from_another_site_is_refused():
+    async def go():
+        client, manager = await start()
+        try:
+            with pytest.raises(Exception) as err:
+                await client.ws_connect("/ws?channel=tone-440", headers={"Origin": "http://evil.example"})
+            assert getattr(err.value, "status", None) == 403
+            ws = await client.ws_connect("/ws?channel=tone-440",
+                                         headers={"Origin": f"http://{client.host}:{client.port}"})
+            fmt, _, _ = await collect(ws, 0.3)
+            await ws.close()
+            assert fmt["channel"]["id"] == "tone-440"
+        finally:
+            await stop(client, manager)
+    asyncio.run(go())
+
+
+def test_unknown_host_names_are_refused():
+    """DNS rebinding: evil.example points itself at this PC, so Host and Origin both say evil.example."""
+    async def go():
+        client, manager = await start()
+        try:
+            rebound = {"Host": "evil.example:8765", "Origin": "http://evil.example:8765"}
+            r = await client.get("/api/state", headers=rebound)
+            assert r.status == 421
+            r = await client.post("/api/channels", json={"name": "X", "source": {"kind": "tone", "freq": 880}},
+                                  headers=rebound)
+            assert r.status == 421
+            with pytest.raises(Exception) as err:
+                await client.ws_connect("/ws?channel=tone-440", headers=rebound)
+            assert getattr(err.value, "status", None) == 421
+            for host in ["localhost:8765", "192.0.2.1:8765", "[::1]:8765"]:
+                r = await client.get("/api/channels", headers={"Host": host})
+                assert r.status == 200, host
+        finally:
+            await stop(client, manager)
+    asyncio.run(go())
+
+
+def test_allowed_hosts():
+    from app.server import allowed_hosts, host_name
+    names = allowed_hosts(["http://192.168.1.23:8765"], ["My-PC", "my-pc.local"])
+    assert {"localhost", "127.0.0.1", "::1", "192.168.1.23", "my-pc", "my-pc.local"} <= names
+    assert host_name("[::1]:8765") == "::1" and host_name("EXAMPLE.com") == "example.com"
+    assert host_name("") == "" and host_name("[bad") == ""
