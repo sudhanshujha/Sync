@@ -111,7 +111,9 @@ async def run(args):
                              test_mode=test, app_capture=app_capture)
     urls = [f"http://{ip}:{args.port}" for ip in lan_ips()]
 
-    runner = web.AppRunner(create_app(manager, speaker, list_sources, urls), access_log=None)
+    pc = socket.gethostname().lower()
+    hosts = {pc, pc.split(".")[0], pc.split(".")[0] + ".local"}    # http://my-pc:8765 and http://my-pc.local:8765
+    runner = web.AppRunner(create_app(manager, speaker, list_sources, urls, hosts), access_log=None)
     await runner.setup()
     try:
         await web.TCPSite(runner, "0.0.0.0", args.port).start()
