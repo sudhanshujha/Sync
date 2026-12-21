@@ -8,6 +8,11 @@ Presence check: each knock gets a short code. The guest's phone plays it as near
 and the control page, running on the PC, listens with the microphone. When the PC hears a code, that guest is marked
 "heard in the room". A link forwarded to someone at home can still knock, but it will never be heard.
 
+Join code: a laptop can't scan a QR code, so the control page also shows a 6-digit code. A guest who types it at the
+door comes straight in, no waiting: seeing the host's screen is proof enough of being in the room. The code changes
+every JOIN_CODE_S (the one before stays good for a minute, for someone mid-typing), and a run of wrong guesses
+replaces it at once, so it can't be guessed: 1 in a million per try, MAX_WRONG_EACH tries per address.
+
 Modes: "open" lets anyone on the Wi-Fi listen (Wavelength 1.0's behaviour), "ask" needs the host to let each guest in,
 "locked" refuses new knocks while guests already in stay in.
 """
@@ -37,6 +42,15 @@ KNOCK_EVERY_S = 2.0         # per IP
 WAITING_FOR_S = 15 * 60     # a knock nobody answers is dropped after this
 EMOJIS = ("🎧", "🎸", "🎤", "🎹", "🥁", "🎷", "🪩", "🌙", "🔥", "🌈", "⚡", "🍕")
 CLOSE_REMOVED, CLOSE_DOOR_SHUT = 4403, 4401
+JOIN_CODE_S = 5 * 60        # how long a join code shows before a new one
+JOIN_GRACE_S = 60           # the code before stays good this long after it changes
+MAX_WRONG_EACH = 5          # wrong codes one address may try per code
+MAX_WRONG_ALL = 20          # wrong codes from everyone before the code is replaced
+
+
+def clean_code(value) -> str:
+    code = re.sub(r"[\s-]", "", str(value or ""))
+    return code if re.fullmatch(r"\d{6}", code) else ""
 
 
 def clean_name(value) -> str:
@@ -75,12 +89,14 @@ class Visitor:
         self.code = code
         self.status = "waiting"         # waiting, admitted, declined, removed
         self.heard_at = None
+        self.by_code = False
         self.knocked_at = self.changed_at = now
 
     def public(self) -> dict:
         """For the host's lobby."""
         return {"id": self.id, "name": self.name, "emoji": self.emoji, "device": self.device, "ip": self.ip,
-                "status": self.status, "heard": self.heard_at is not None, "knockedAt": self.knocked_at}
+                "status": self.status, "heard": self.heard_at is not None, "knockedAt": self.knocked_at,
+                "byCode": self.by_code}
 
     def own(self) -> dict:
         """For the guest's own page."""
@@ -103,6 +119,10 @@ class Door(Service):
         self._by_id = {}
         self._last_knock = {}        # ip -> time
         self._sockets = {}           # ws -> Visitor or None
+        self._join = None            # (code, made at)
+        self._old_join = None        # (code, good until)
+        self._wrong = {}             # ip -> wrong guesses at the current code
+        self._wrong_all = 0
 
     # ---- admission, used by the gateway
     def visitor_for(self, request):
@@ -145,11 +165,57 @@ class Door(Service):
             if code not in taken:
                 return code
 
-    def knock(self, token, name, emoji, user_agent, ip):
-        """Returns (visitor, token). A guest who knocks again keeps their pass and gets a fresh code."""
+    # ---- the join code
+    def join_code(self):
+        """(code, seconds until it changes). Makes a new one when it is due."""
+        now = self.now()
+        if self._join is None or now - self._join[1] >= JOIN_CODE_S:
+            self.new_join_code(keep_old=self._join is not None)
+        return self._join[0], max(0, int(JOIN_CODE_S - (now - self._join[1])))
+
+    def new_join_code(self, keep_old=False):
+        if keep_old and self._join is not None:
+            self._old_join = (self._join[0], self.now() + JOIN_GRACE_S)
+        else:
+            self._old_join = None
+        old = {self._join[0]} if self._join else set()
+        while True:
+            code = f"{secrets.randbelow(10 ** 6):06d}"
+            if code not in old:
+                break
+        self._join = (code, self.now())
+        self._wrong, self._wrong_all = {}, 0
+
+    def check_join_code(self, code, ip) -> bool:
+        """True if the code is right. Wrong ones count against the address and against everyone."""
+        current, _ = self.join_code()
+        if self._wrong.get(ip, 0) >= MAX_WRONG_EACH:
+            raise PermissionError("Too many wrong codes. Knock instead, or wait for the host's code to change.")
+        good = {current}
+        if self._old_join and self.now() < self._old_join[1]:
+            good.add(self._old_join[0])
+        if any(secrets.compare_digest(code, g) for g in good):
+            return True
+        self._wrong[ip] = self._wrong.get(ip, 0) + 1
+        self._wrong_all += 1
+        if self._wrong_all >= MAX_WRONG_ALL:
+            log.info("Too many wrong join codes: made a new one")
+            self.new_join_code()
+        return False
+
+    def knock(self, token, name, emoji, user_agent, ip, join_code=None):
+        """Returns (visitor, token). A guest who knocks again keeps their pass and gets a fresh code.
+        With the right join code the guest is let in at once."""
         self._expire()
         if self.mode == "locked":
             raise PermissionError("The door is locked. Ask the host to open it.")
+        code = None
+        if join_code not in (None, ""):
+            code = clean_code(join_code)
+            if not code:
+                raise ValueError("The join code is 6 numbers, like 482 913")
+            if not self.check_join_code(code, ip):
+                raise PermissionError("That code doesn't match. Check the host's screen: it changes every few minutes.")
         name = clean_name(name)
         emoji = emoji if emoji in EMOJIS else EMOJIS[0]
         visitor = self._by_token.get(_hash(token)) if token else None
@@ -172,7 +238,12 @@ class Door(Service):
             visitor.code = self._new_code()
             visitor.status, visitor.heard_at = "waiting", None
             visitor.knocked_at = visitor.changed_at = self.now()
-        log.info("Knock from %s (%s, %s)", visitor.name, visitor.device, ip)
+        if code is not None:
+            visitor.status, visitor.changed_at = "admitted", self.now()
+            visitor.by_code = True
+            log.info("%s came in with the join code (%s, %s)", visitor.name, visitor.device, ip)
+        else:
+            log.info("Knock from %s (%s, %s)", visitor.name, visitor.device, ip)
         return visitor, token
 
     def heard(self, code):
@@ -228,7 +299,8 @@ class Door(Service):
         for v in self._sockets.values():
             if v is not None:
                 listening[v.id] = listening.get(v.id, 0) + 1
-        return {"mode": self.mode,
+        code, left = self.join_code()
+        return {"mode": self.mode, "joinCode": code, "joinCodeLeft": left,
                 "waiting": [v.public() for v in visitors if v.status == "waiting"],
                 "guests": [{**v.public(), "connected": listening.get(v.id, 0)}
                            for v in visitors if v.status == "admitted"],
@@ -246,6 +318,7 @@ class Door(Service):
                 ("POST", "/api/lobby/{id}/admit", self.api_admit),
                 ("POST", "/api/lobby/{id}/decline", self.api_decline),
                 ("POST", "/api/lobby/admit-heard", self.api_admit_heard),
+                ("POST", "/api/join-code/new", self.api_new_join_code),
                 ("POST", "/api/guests/{id}/remove", self.api_remove),
                 ("POST", "/api/presence", self.api_presence)]
 
@@ -264,7 +337,7 @@ class Door(Service):
         try:
             data = await read_json(request)
             visitor, token = self.knock(request.cookies.get(COOKIE), data.get("name"), data.get("emoji"),
-                                        request.headers.get("User-Agent"), request.remote or "")
+                                        request.headers.get("User-Agent"), request.remote or "", data.get("code"))
         except ValueError as e:
             return web.json_response({"error": str(e)}, status=400)
         except PermissionError as e:
@@ -298,6 +371,11 @@ class Door(Service):
         for v in list(self._by_id.values()):
             if v.status == "waiting" and v.heard_at is not None:
                 self.admit(v.id)
+        return web.json_response(self.lobby())
+
+    @local_only
+    async def api_new_join_code(self, request):
+        self.new_join_code()
         return web.json_response(self.lobby())
 
     @local_only
