@@ -130,6 +130,9 @@
   .speakers .pct { width: 44px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); }
   .speakers li.muted .who, .speakers li.muted .pct { opacity: .5; }
   .speakers .empty { display: block; color: var(--muted); font-size: 14px; }
+  #watchPick { flex: 1; min-width: 0; }
+  .watch-now { margin: 0 0 12px; font-size: 16px; }
+  .link-btn { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
   a.btn-link { display: inline-block; font-size: 14px; font-weight: 600; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); text-decoration: none; }
   form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
   @media (max-width: 520px) { form { grid-template-columns: 1fr; } }
@@ -257,6 +260,28 @@
   <div class="card">
     <p class="note" style="margin:0 0 4px">Every device that's listening. Set each one's volume from here, or mute it.</p>
     <ul class="speakers" id="speakers"></ul>
+  </div>
+
+  <h2>Watch together</h2>
+  <div class="card" id="watchCard">
+    <p class="note" style="margin:0 0 12px">Play a video from the home drive on every phone and screen in the party, all at the
+      same moment. Guests tap <strong>Watch</strong> on their page; a projector or TV opens <strong id="watchUrl">/watch</strong>.</p>
+    <div id="watchPickRow" class="row-btns">
+      <select id="watchPick" aria-label="Video to play"></select>
+      <button type="button" class="primary" id="watchStart">Start</button>
+    </div>
+    <p class="note" id="watchEmpty" hidden>No videos yet. Put a movie (.mp4 works everywhere) in the shared folder, then
+      <button type="button" class="link-btn" id="watchRefresh">look again</button>.
+      <button type="button" class="link-btn" id="watchFolder">Open shared folder</button></p>
+    <div id="watchOn" hidden>
+      <p class="watch-now"><span aria-hidden="true">🎬</span> <strong id="watchTitle"></strong><br><span class="note" id="watchStatus"></span></p>
+      <div class="row-btns">
+        <button type="button" class="primary" id="watchPlay">Play for everyone</button>
+        <button type="button" id="watchBack">Back 10 s</button>
+        <a class="btn-link" href="/watch" target="_blank" rel="noopener">Open the player here</a>
+        <button type="button" id="watchStop">Stop</button>
+      </div>
+    </div>
   </div>
 
   <h2>Sync the room</h2>
@@ -420,6 +445,7 @@
     }
     renderLive();
     var join = shareBase();
+    $('watchUrl').textContent = join.replace(/^https?:\/\//, '') + '/watch';
     if ($('joinQr').getAttribute('data-for') !== join) {
       $('joinQr').setAttribute('data-for', join);
       $('joinQr').src = '/api/qr.svg?text=' + encodeURIComponent(join + '/');
@@ -875,6 +901,62 @@
     var id = this.getAttribute('data-id');
     if (id) doorAction('/api/lobby/' + id + '/admit');
   });
+
+  // Watch together: pick a video from the home drive and play it on every screen at once.
+  var watch = null, watchVideos = null;
+  function loadWatchVideos() {
+    api('GET', '/api/watch/videos').then(function (d) {
+      watchVideos = d.videos;
+      var pick = $('watchPick'), keep = pick.value;
+      clear(pick);
+      d.videos.forEach(function (v) {
+        var o = node('option', '', v.name.replace(/\.[^.]+$/, '') + (v.from ? ' · from ' + v.from : ''));
+        o.value = v.path; pick.appendChild(o);
+      });
+      if (keep) pick.value = keep;
+      renderWatch();
+    }).catch(function () {});
+  }
+  function refreshWatch() {
+    api('GET', '/api/watch?peek=1').then(function (d) { watch = d; renderWatch(); }).catch(function () {});
+  }
+  function fmtTime(s) {
+    s = Math.max(0, Math.floor(s || 0));
+    var h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
+    return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (x < 10 ? '0' : '') + x;
+  }
+  function watchWhere() {
+    if (!watch || !watch.on) return 0;
+    var t = watch.playing ? watch.position + (Date.now() / 1000 - watch.at) : watch.position;  // same machine: same clock
+    return watch.duration ? Math.min(t, watch.duration) : t;
+  }
+  function renderWatch() {
+    var on = !!(watch && watch.on);
+    $('watchOn').hidden = !on;
+    $('watchPickRow').hidden = on || !(watchVideos && watchVideos.length);
+    $('watchEmpty').hidden = on || !watchVideos || watchVideos.length > 0;
+    if (!on) return;
+    $('watchTitle').textContent = watch.title;
+    $('watchPlay').textContent = watch.playing ? 'Pause for everyone' : 'Play for everyone';
+    var n = (watch.watching || []).length;
+    $('watchStatus').textContent = (watch.playing ? 'Playing · ' : 'Paused · ') + fmtTime(watchWhere()) +
+      (watch.duration ? ' of ' + fmtTime(watch.duration) : '') + ' · ' +
+      (n ? n + (n === 1 ? ' screen' : ' screens') + ' watching' : 'no screens yet: guests tap Watch');
+  }
+  function watchAction(action, body) {
+    return api('POST', '/api/watch/' + action, body || {}).then(function (d) { watch = d; renderWatch(); }).catch(fail);
+  }
+  $('watchStart').addEventListener('click', function () {
+    if ($('watchPick').value) watchAction('start', { path: $('watchPick').value });
+  });
+  $('watchPlay').addEventListener('click', function () { watchAction(watch && watch.playing ? 'pause' : 'play'); });
+  $('watchBack').addEventListener('click', function () { watchAction('seek', { position: Math.max(0, watchWhere() - 10) }); });
+  $('watchStop').addEventListener('click', function () { watchAction('stop'); });
+  $('watchRefresh').addEventListener('click', loadWatchVideos);
+  $('watchFolder').addEventListener('click', function () { api('POST', '/api/files/open-folder', {}).catch(fail); });
+  loadWatchVideos();
+  refreshWatch();
+  setInterval(refreshWatch, 2000);
 
   // The join code, for a laptop that can't scan the QR code. Shown only while guests have to knock.
   function renderJoinCode(d) {

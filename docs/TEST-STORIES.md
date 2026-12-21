@@ -33,6 +33,7 @@ Every way sound can move between your devices today, and how to check each one.
 | 26 | Guests ask for songs and vote; the host plays the most wanted | Listening page → **Song requests**; control page → **Song requests** | New, test it |
 | 27 | Everyone in the party chats and reacts; the host can remove messages or clear the chat | Listening page → **Party chat**; control page → **Party chat** | New, test it |
 | 28 | A laptop joins by typing the 6-digit code from the host's screen | Laptop browser → host address → **Join code** | New, test it |
+| 29 | Everyone watches a movie together, in step: the host picks a video from the home drive and plays, pauses and seeks for all | Control page → **Watch together**; listening page → **Watch**; a projector or TV opens `/watch` | New, test it: use an .mp4, which plays on every phone |
 
 ## How to run the new ones
 
