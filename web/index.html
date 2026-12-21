@@ -246,8 +246,17 @@
     font-size: 14px; font-weight: 600; cursor: pointer; transition: background .15s, color .15s;
   }
   .seg button:hover { color: var(--fg); }
-  .seg button.on { background: var(--fg); color: var(--bg); }
+  .seg button.on, .seg button[aria-selected=true] { background: var(--fg); color: var(--bg); }
 
+  .party-tabs { margin-top: 14px; }
+  body:not(.in-party) .party-tabs { display: none; }
+  body[data-ptab=chat] #requests, body:not([data-ptab=chat]) #chat { display: none; }
+  .party-tabs + .card { margin-top: 10px; }
+  .party-tabs .badge { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--accent-fg); font-size: 12px; line-height: 18px; }
+  .party-tabs .badge[hidden] { display: none; }
+  #requests > h2, #chat > h2 { display: none; }
+  .code-toggle { display: block; margin: 16px 0 0; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 14px; text-decoration: underline; cursor: pointer; }
+  .code-toggle[hidden], .code-field[hidden] { display: none; }
   details.card { padding: 0; }
   summary {
     display: flex; align-items: center; justify-content: space-between; padding: 15px 16px; cursor: pointer;
@@ -295,8 +304,11 @@
       <input id="knockName" type="text" maxlength="24" autocomplete="nickname" placeholder="e.g. Riya">
       <span class="door-field" id="emojiLabel">Pick an emoji</span>
       <div class="emojis" id="emojis" role="radiogroup" aria-labelledby="emojiLabel"></div>
-      <label class="door-field" for="joinCode">Join code <span class="opt">(on the host’s screen; skip it to knock)</span></label>
-      <input id="joinCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123 456">
+      <button type="button" class="code-toggle" id="codeToggle">Have a code from the host’s screen?</button>
+      <div class="code-field" id="codeField" hidden>
+        <label class="door-field" for="joinCode">Join code <span class="opt">(on the host’s screen; skip it to knock)</span></label>
+        <input id="joinCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123 456">
+      </div>
       <button class="door-btn" id="knockBtn" type="button">Knock</button>
       <p class="door-msg" id="doorMsg"></p>
     </div>
@@ -319,28 +331,7 @@
     <button id="toggle" type="button" aria-label="Listen"></button>
   </div>
 
-  <section class="card" id="requests" hidden>
-    <h2>Song requests</h2>
-    <p class="hint">Ask for a song. Tap ▲ on the ones you want too; the host plays the most wanted first.</p>
-    <form class="ask" id="askForm">
-      <input id="askText" maxlength="100" autocomplete="off" enterkeyhint="send" placeholder="Song and artist, or a link" aria-label="Song to request">
-      <button type="submit" id="askBtn">Ask</button>
-    </form>
-    <p class="req-msg" id="askMsg" aria-live="polite"></p>
-    <p class="req-now" id="reqNow" hidden></p>
-    <ul class="req-list" id="reqList"></ul>
-  </section>
 
-  <section class="card" id="chat" hidden>
-    <h2>Party chat</h2>
-    <p class="hint">Only people in this party see it. It's gone when the host stops Wavelength.</p>
-    <ul class="chat-log" id="chatLog" aria-live="polite"></ul>
-    <form class="chat-form" id="chatForm">
-      <input id="chatText" maxlength="300" autocomplete="off" enterkeyhint="send" placeholder="Say something to the room" aria-label="Message to the party">
-      <button type="submit" id="chatBtn">Send</button>
-    </form>
-    <p class="chat-msg" id="chatMsg" aria-live="polite"></p>
-  </section>
 
   <section class="card">
     <div class="row">
@@ -363,16 +354,6 @@
       <div class="select"><select id="channel"></select></div>
     </div>
 
-    <div class="row">
-      <div class="row-head"><span class="label" id="roleLabel">Speaker</span><span class="value" id="roleValue"></span></div>
-      <div class="seg" id="roleSeg" role="radiogroup" aria-labelledby="roleLabel">
-        <button type="button" role="radio" data-role="auto">Auto</button>
-        <button type="button" role="radio" data-role="both">Both</button>
-        <button type="button" role="radio" data-role="left">Left</button>
-        <button type="button" role="radio" data-role="right">Right</button>
-      </div>
-      <p class="hint">Auto: with two devices on a channel, one plays Left and the other Right.</p>
-    </div>
 
     <div class="row">
       <div class="row-head">
@@ -383,9 +364,44 @@
     </div>
   </section>
 
+  <div class="party-tabs seg" role="tablist" aria-label="Song requests and chat">
+    <button type="button" role="tab" data-ptab="requests">Song requests</button>
+    <button type="button" role="tab" data-ptab="chat">Chat <span class="badge" id="chatBadge" hidden></span></button>
+  </div>
+  <section class="card" id="requests" hidden>
+    <h2>Song requests</h2>
+    <p class="hint">Ask for a song. Tap ▲ on the ones you want too; the host plays the most wanted first.</p>
+    <form class="ask" id="askForm">
+      <input id="askText" maxlength="100" autocomplete="off" enterkeyhint="send" placeholder="Song and artist, or a link" aria-label="Song to request">
+      <button type="submit" id="askBtn">Ask</button>
+    </form>
+    <p class="req-msg" id="askMsg" aria-live="polite"></p>
+    <p class="req-now" id="reqNow" hidden></p>
+    <ul class="req-list" id="reqList"></ul>
+  </section>
+  <section class="card" id="chat" hidden>
+    <h2>Party chat</h2>
+    <p class="hint">Only people in this party see it. It's gone when the host stops Wavelength.</p>
+    <ul class="chat-log" id="chatLog" aria-live="polite"></ul>
+    <form class="chat-form" id="chatForm">
+      <input id="chatText" maxlength="300" autocomplete="off" enterkeyhint="send" placeholder="Say something to the room" aria-label="Message to the party">
+      <button type="submit" id="chatBtn">Send</button>
+    </form>
+    <p class="chat-msg" id="chatMsg" aria-live="polite"></p>
+  </section>
   <details class="card">
-    <summary>Sync &amp; delay <span class="value" id="delaySummary"></span></summary>
+    <summary>Speaker &amp; sync <span class="value" id="delaySummary"></span></summary>
     <div class="details-body">
+      <div class="row">
+        <div class="row-head"><span class="label" id="roleLabel">Speaker</span><span class="value" id="roleValue"></span></div>
+        <div class="seg" id="roleSeg" role="radiogroup" aria-labelledby="roleLabel">
+          <button type="button" role="radio" data-role="auto">Auto</button>
+          <button type="button" role="radio" data-role="both">Both</button>
+          <button type="button" role="radio" data-role="left">Left</button>
+          <button type="button" role="radio" data-role="right">Right</button>
+        </div>
+        <p class="hint">Auto: with two devices on a channel, one plays Left and the other Right.</p>
+      </div>
       <div class="row">
         <div class="row-head">
           <label for="delay">Delay <span class="value" id="delayValue"></span></label>
@@ -400,10 +416,10 @@
         <input id="trim" type="range" min="-300" max="300" step="5">
         <p class="hint" id="trimHint">The host can sync every device at once from its control page. Use this only if this device still sounds early or late, e.g. with Bluetooth speakers.</p>
       </div>
+      <p id="stats">&nbsp;</p>
     </div>
   </details>
 
-  <p id="stats">&nbsp;</p>
   <section class="share" id="share">
     <button type="button" class="share-btn" id="invite">Invite someone in the room</button>
     <p class="share-note" id="inviteNote" hidden></p>
@@ -518,6 +534,30 @@
   }
   var card = $('chat'), log = $('chatLog'), msg = $('chatMsg'), lastSeq = -1, lastKey = '';
 
+  // Song requests and chat share one spot: two tabs. New messages from others show as a badge on Chat.
+  var seenSeq = null, newestOther = 0;
+  function showPartyTab(tab) {
+    document.body.setAttribute('data-ptab', tab);
+    try { localStorage.setItem('wl.ptab', tab); } catch (e) { /* private mode */ }
+    var bs = document.querySelectorAll('.party-tabs button');
+    for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-selected', bs[i].getAttribute('data-ptab') === tab ? 'true' : 'false');
+    if (tab === 'chat') { seenSeq = newestOther; log.scrollTop = log.scrollHeight; }
+    showBadge();
+  }
+  function showBadge(list) {
+    var b = $('chatBadge'), n = 0;
+    if (list && seenSeq !== null) n = list.filter(function (m) { return !m.mine && m.seq > seenSeq; }).length;
+    if (document.body.getAttribute('data-ptab') === 'chat') n = 0;
+    if (list || !n) { b.hidden = !n; b.textContent = n; }
+  }
+  document.querySelector('.party-tabs').addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('button[data-ptab]');
+    if (t) showPartyTab(t.getAttribute('data-ptab'));
+  });
+  var savedTab = 'requests';
+  try { savedTab = localStorage.getItem('wl.ptab') || 'requests'; } catch (e) { /* private mode */ }
+  showPartyTab(savedTab);
+
   function call(method, path, body) {
     var init = { method: method, cache: 'no-store', headers: {} };
     if (body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
@@ -541,6 +581,10 @@
 
   function render(d) {
     card.hidden = false;
+    var others = d.messages.filter(function (m) { return !m.mine; });
+    newestOther = others.length ? others[others.length - 1].seq : 0;
+    if (seenSeq === null || document.body.getAttribute('data-ptab') === 'chat') seenSeq = newestOther;
+    showBadge(d.messages);
     // only redraw when something changed, so a guest's open reaction picker isn't closed by the poll
     var key = d.seq + ':' + d.messages.length + ':' + d.messages.map(function (m) {
       return m.reactions.map(function (r) { return r.emoji + r.count + (r.mine ? 1 : 0); }).join('');
@@ -1642,6 +1686,14 @@
   }
 
   door.el.btn.addEventListener('click', knock);
+  // The join code is for laptops, which can't scan the QR code: open on a laptop, one tap away on a phone.
+  var coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  function openCodeField(focus) {
+    $('codeField').hidden = false; $('codeToggle').hidden = true;
+    if (focus) door.el.code.focus();
+  }
+  if (!coarse) openCodeField(false);
+  $('codeToggle').addEventListener('click', function () { openCodeField(true); });
   door.el.code.addEventListener('input', function () { if (!door.el.btn.disabled) door.el.btn.textContent = joinCodeTyped() ? 'Join' : 'Knock'; });
   door.el.code.addEventListener('keydown', function (e) { if (e.key === 'Enter') knock(); });
   door.el.name.addEventListener('keydown', function (e) { if (e.key === 'Enter') knock(); });
