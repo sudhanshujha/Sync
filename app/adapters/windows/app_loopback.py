@@ -1,4 +1,4 @@
-"""Per-app audio capture with Windows "process loopback" (no drivers needed). Windows only.
+"""AppLoopbackSource: one program's sound, through Windows "process loopback" (no drivers needed). Windows only.
 
 Captures one program's sound (its whole process tree) even while the speakers are muted.
 """
@@ -14,9 +14,10 @@ import comtypes
 import psutil
 from comtypes import COMMETHOD, GUID, HRESULT, COMObject, IUnknown
 
-from .audioutil import Rechunker, is_silent, label_for, pick_root_pid
-from .sources import RETRY_SECONDS, Source
-from .winaudio import coinit
+from ..base import RETRY_SECONDS, PcmSource
+from ..common.apps import label_for, pick_root_pid
+from ..common.pcm import Rechunker, is_silent
+from .audio_sessions import coinit
 
 RATE, CHANNELS, CHUNK_FRAMES = 48000, 2, 960
 
@@ -202,11 +203,11 @@ def probe_app_capture():
     return tuple(result)
 
 
-class AppCapture(Source):
+class AppLoopbackSource(PcmSource):
     """Streams one program's sound. Waits for it to start, and follows it if it restarts."""
 
-    def __init__(self, hub, exe, find_pid=None):
-        super().__init__(hub)
+    def __init__(self, exe, find_pid=None):
+        super().__init__()
         self.exe = exe.lower()
         self.label = label_for(self.exe)
         self.name = f"app-capture-{self.exe}"

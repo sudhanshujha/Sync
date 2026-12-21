@@ -20,9 +20,14 @@ import socket
 from aiohttp import web
 
 from app import __version__
-from app.channels import DEFAULT_CHANNELS, TEST_CHANNELS, ChannelManager, ChannelStore
-from app.server import create_app, local_name
-from app.sources import make_source_factory, tone_presets
+from app.adapters.catalog import audio_source_factory, build_registry
+from app.adapters.common.tone import tone_presets
+from app.core.gateway import create_app
+from app.core.http import local_name
+from app.core.services import ServiceRegistry
+from app.services.audio.channels import DEFAULT_CHANNELS, TEST_CHANNELS, ChannelManager, ChannelStore
+from app.services.audio.service import AudioService
+from app.services.system.service import SystemService
 
 DEFAULT_PORT = 8765
 
@@ -90,29 +95,33 @@ def print_banner(port, test_tone, urls, name_url=""):
     print(flush=True)
 
 
-def windows_extras():
-    """Per-app capture support, the speaker mute switch and the app list (Windows only)."""
-    from app.appcapture import probe_app_capture
-    from app.winaudio import SpeakerMute, list_app_sources
-    app_capture = probe_app_capture()
-    if not app_capture[0]:
+def audio_extras(registry, test):
+    """Per-app capture support, the speaker control and the app list. Runs on a thread: the per-app
+    check can take a few seconds the first time."""
+    app_capture = registry.available("source", "audio", "app")
+    if not app_capture[0] and not test:
         log.warning("App channels are unavailable: %s", app_capture[1])
-    speaker = SpeakerMute()
-    atexit.register(speaker.restore)
-    return app_capture, speaker, list_app_sources
+    speaker = None
+    if registry.available("output", "audio", "speakers")[0]:
+        speaker = registry.create("output", "audio", "speakers")
+        atexit.register(speaker.restore)
+    if test:
+        list_sources = tone_presets
+    else:
+        from app.adapters.windows.audio_sessions import list_app_sources
+        list_sources = list_app_sources
+    return app_capture, speaker, list_sources
 
 
 async def run(args):
     loop = asyncio.get_running_loop()
     test = args.test_tone
-    if test:
-        app_capture, speaker, list_sources = (False, "not available in test-tone mode"), None, tone_presets
-        store = ChannelStore(None, TEST_CHANNELS, test_mode=True)
-    else:
-        app_capture, speaker, list_sources = await asyncio.to_thread(windows_extras)
-        store = ChannelStore(config_path(), DEFAULT_CHANNELS)
-    manager = ChannelManager(loop, socket.gethostname(), store, make_source_factory(test),
+    registry = build_registry(test)
+    app_capture, speaker, list_sources = await asyncio.to_thread(audio_extras, registry, test)
+    store = ChannelStore(None, TEST_CHANNELS, test_mode=True) if test else ChannelStore(config_path(), DEFAULT_CHANNELS)
+    manager = ChannelManager(loop, socket.gethostname(), store, audio_source_factory(registry),
                              test_mode=test, app_capture=app_capture)
+    services = ServiceRegistry([AudioService(manager, speaker, list_sources), SystemService(loop, registry)])
     urls = [f"http://{ip}:{args.port}" for ip in lan_ips()]
     mdns = local_name(socket.gethostname())
     name_url = f"http://{mdns}:{args.port}" if mdns else ""
@@ -120,7 +129,8 @@ async def run(args):
     pc = socket.gethostname().lower()
     hosts = {pc, pc.split(".")[0], pc.split(".")[0] + ".local"}    # http://my-pc:8765 and http://my-pc.local:8765
     shown = ([name_url] if name_url else []) + urls                 # the control page lists the name first
-    runner = web.AppRunner(create_app(manager, speaker, list_sources, shown, hosts), access_log=None)
+    app = create_app(services, {"name": socket.gethostname().split(".")[0]}, shown, hosts)
+    runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     try:
         await web.TCPSite(runner, "0.0.0.0", args.port).start()
@@ -135,9 +145,7 @@ async def run(args):
         while True:                     # sleep in a loop so Ctrl+C works on Windows
             await asyncio.sleep(1)
     finally:
-        manager.stop_all()
-        if speaker is not None:
-            speaker.restore()
+        services.shutdown()
         await runner.cleanup()
     return 0
 

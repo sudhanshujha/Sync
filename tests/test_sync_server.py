@@ -6,16 +6,12 @@ import numpy as np
 from aiohttp import WSMsgType
 from aiohttp.test_utils import TestClient, TestServer
 
-from app.channels import TEST_CHANNELS, ChannelManager, ChannelStore
-from app.server import create_app
-from app.sources import make_source_factory, tone_presets
+from helpers import make_app
 
 
 async def start():
-    store = ChannelStore(None, TEST_CHANNELS, test_mode=True)
-    manager = ChannelManager(asyncio.get_running_loop(), "PC", store, make_source_factory(True),
-                             test_mode=True, app_capture=(False, "test"))
-    client = TestClient(TestServer(create_app(manager, None, tone_presets, [])))
+    app, manager = make_app(asyncio.get_running_loop())
+    client = TestClient(TestServer(app))
     await client.start_server()
     return client, manager
 

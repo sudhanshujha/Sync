@@ -1,0 +1,110 @@
+"""AudioService: plugs channels into the core. Streams to it are listeners; its routes run /control."""
+
+import asyncio
+import logging
+
+from aiohttp import web
+
+from ...core.http import local_only, read_json
+from ...core.services import Service
+from ...core.trust import GUEST
+from .hub import Listener
+
+log = logging.getLogger("wavelength")
+
+
+class AudioService(Service):
+    name = "audio"
+    version = 1
+    trust = GUEST           # anyone on the Wi-Fi may listen; managing channels is local-only
+    lane_policy = "latest"
+
+    def __init__(self, manager, speaker=None, list_sources=None):
+        """manager: ChannelManager. speaker: an OutputControl for this PC's speakers, or None.
+        list_sources: () -> the apps the control page may pick from."""
+        self.manager = manager
+        self.speaker = speaker
+        self.list_sources = list_sources or (lambda: [])
+
+    def describe(self):
+        return {"channels": self.manager.public_list()}
+
+    # ---- streams: one per listening device
+    def open(self, stream, params):
+        channel = self.manager.resolve(str(params.get("channel") or ""))
+        listener = Listener(stream, stream.ip)
+        stream.state.update(channel=channel, listener=listener)
+        self.manager.join(channel, listener)
+        log.info("Listener connected: %s -> %s (%d listening)", listener.ip, channel.name,
+                 len(channel.hub.listeners))
+
+    def on_text(self, stream, msg):
+        if msg.get("type") == "prefs":
+            self.manager.update_prefs(stream.state["channel"], stream.state["listener"],
+                                      delay=msg.get("delay"), role=msg.get("role"))
+
+    def close(self, stream):
+        channel, listener = stream.state.get("channel"), stream.state.get("listener")
+        if channel is None:
+            return
+        self.manager.leave(channel, listener)
+        log.info("Listener disconnected: %s (%s, %d listening)", listener.ip, channel.name,
+                 len(channel.hub.listeners))
+
+    # ---- control page
+    async def state(self):
+        state = self.manager.state()
+        state["silenced"] = None if self.speaker is None else await asyncio.to_thread(self.speaker.is_muted)
+        return state
+
+    def routes(self):
+        return [("GET", "/api/channels", self.api_channels),
+                ("GET", "/api/apps", self.api_apps),
+                ("POST", "/api/channels", self.api_create),
+                ("PATCH", "/api/channels/{id}", self.api_update),
+                ("DELETE", "/api/channels/{id}", self.api_delete),
+                ("POST", "/api/silence", self.api_silence)]
+
+    async def api_channels(self, request):
+        return web.json_response(self.manager.public_list())
+
+    @local_only
+    async def api_apps(self, request):
+        try:
+            sources = await asyncio.to_thread(self.list_sources)
+        except Exception as e:
+            log.warning("Couldn't list apps: %s", e)
+            sources = []
+        return web.json_response(sources)
+
+    @local_only
+    async def api_create(self, request):
+        data = await read_json(request)
+        return web.json_response(self.manager.create(data.get("name"), data.get("source")), status=201)
+
+    @local_only
+    async def api_update(self, request):
+        data = await read_json(request)
+        return web.json_response(self.manager.update(request.match_info["id"], name=data.get("name"),
+                                                     source=data.get("source")))
+
+    @local_only
+    async def api_delete(self, request):
+        self.manager.delete(request.match_info["id"])
+        return web.json_response({"ok": True})
+
+    @local_only
+    async def api_silence(self, request):
+        data = await read_json(request)
+        on = data.get("on")
+        if not isinstance(on, bool):
+            raise ValueError('"on" must be true or false')
+        if self.speaker is None:
+            return web.json_response({"error": "Silencing the speakers isn't available here"}, status=409)
+        await asyncio.to_thread(self.speaker.set, on)
+        return web.json_response({"silenced": await asyncio.to_thread(self.speaker.is_muted)})
+
+    def shutdown(self):
+        self.manager.stop_all()
+        if self.speaker is not None:
+            self.speaker.restore()

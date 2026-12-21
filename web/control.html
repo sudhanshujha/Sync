@@ -55,6 +55,14 @@
   .switch input:checked::after { transform: translateX(20px); }
   .switch input:disabled { opacity: .4; cursor: default; }
   .switch input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .specs { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; margin: 0; }
+  .specs dt { color: var(--muted); font-size: 13px; padding-top: 1px; }
+  .specs dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .meter { height: 6px; margin-top: 5px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+  .meter span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+  #adapters { list-style: none; margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--line); font-size: 14px; }
+  #adapters li { display: flex; gap: 8px; padding: 3px 0; }
+  #adapters .yes { color: var(--accent); } #adapters .no { color: var(--muted); }
   #channels { list-style: none; margin: 0; padding: 0; }
   #channels li { display: flex; gap: 8px; align-items: center; padding: 14px 0; border-top: 1px solid var(--line); }
   #channels li:first-child { border-top: 0; padding-top: 0; }
@@ -131,6 +139,12 @@
       <button type="submit" class="primary" id="addBtn">Add</button>
     </form>
     <p class="note">Apps show up here while they play sound. If yours is missing, start playing something in it.</p>
+  </div>
+
+  <h2>This device</h2>
+  <div class="card">
+    <dl class="specs" id="specs"><dt>Loading…</dt><dd></dd></dl>
+    <ul id="adapters" aria-label="What this device can share"></ul>
   </div>
 </main>
 
@@ -330,10 +344,63 @@
     });
   });
 
+  // ---- this device: hardware and which adapters work here
+  function gb(bytes) {
+    var g = bytes / 1e9;
+    return (g >= 100 ? Math.round(g) : g.toFixed(1)) + ' GB';
+  }
+  function uptime(s) {
+    var d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600);
+    return d ? d + (d === 1 ? ' day ' : ' days ') + h + ' h' : h + ' h ' + Math.floor(s % 3600 / 60) + ' min';
+  }
+  function spec(dl, label, value, usedFraction) {
+    dl.appendChild(node('dt', '', label));
+    var dd = node('dd', '', value);
+    if (usedFraction !== undefined) {
+      var meter = node('div', 'meter'), bar = node('span');
+      bar.style.width = Math.round(Math.max(0, Math.min(1, usedFraction)) * 100) + '%';
+      meter.appendChild(bar);
+      dd.appendChild(meter);
+    }
+    dl.appendChild(dd);
+  }
+  function renderSystem(r) {
+    var dl = $('specs'), info = r.system;
+    clear(dl);
+    if (!info) {
+      spec(dl, 'Not available', 'This device’s details couldn’t be read.');
+    } else {
+      spec(dl, 'Name', info.name);
+      spec(dl, 'System', info.os);
+      spec(dl, 'Processor', info.cpu.name + ' · ' + info.cpu.cores + ' cores, ' + info.cpu.threads + ' threads');
+      var m = info.memory;
+      spec(dl, 'Memory', gb(m.available) + ' free of ' + gb(m.total), 1 - m.available / m.total);
+      info.disks.forEach(function (d) {
+        spec(dl, 'Disk ' + d.mount, gb(d.free) + ' free of ' + gb(d.total), 1 - d.free / d.total);
+      });
+      if (info.battery) spec(dl, 'Battery', info.battery.percent + '%' + (info.battery.plugged ? ' · charging' : ''));
+      spec(dl, 'On for', uptime(info.uptime));
+    }
+    var ul = $('adapters');
+    clear(ul);
+    (r.adapters || []).forEach(function (a) {
+      if (a.role === 'transport') return;
+      var li = node('li');
+      li.appendChild(node('span', a.available ? 'yes' : 'no', a.available ? '✓' : '–'));
+      li.appendChild(node('span', '', a.label + (a.available ? '' : ' (' + a.reason + ')')));
+      ul.appendChild(li);
+    });
+  }
+  function refreshSystem() {
+    return api('GET', '/api/system').then(renderSystem, function () { /* refresh() reports connection problems */ });
+  }
+
   refresh();
   refreshOptions();
+  refreshSystem();
   setInterval(refresh, 2000);
   setInterval(refreshOptions, 2000);
+  setInterval(refreshSystem, 5000);
 })();
 </script>
 </body>

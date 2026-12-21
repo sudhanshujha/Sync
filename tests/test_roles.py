@@ -1,6 +1,6 @@
 import pytest
 
-from app.roles import DEFAULT_DELAY_MS, assign_roles, channel_delay
+from app.services.audio.roles import DEFAULT_DELAY_MS, assign_roles, channel_delay
 
 
 @pytest.mark.parametrize("prefs, roles", [
