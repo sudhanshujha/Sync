@@ -30,6 +30,9 @@
   .files-link a { color: var(--muted); }
   .share { margin: 22px 0 0; text-align: center; }
   .share-btn { width: 100%; padding: 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); font-weight: 700; cursor: pointer; }
+  .lock-report { margin: 12px 0 0; padding: 10px 14px; border-radius: 12px; font-size: 14px; text-align: center; background: rgba(var(--accent-rgb), .14); }
+  .lock-report.bad { background: var(--warn-bg, rgba(255,181,71,.14)); }
+  .lock-report[hidden] { display: none; }
   .movie-on { display: flex; align-items: center; gap: 12px; margin: 14px 0 0; padding: 12px 14px; border-radius: 16px;
               background: var(--surface); border: 1px solid rgba(var(--accent-rgb), .45); color: var(--fg); text-decoration: none; }
   .movie-on[hidden] { display: none; }
@@ -338,6 +341,7 @@
   <div class="transport">
     <button id="toggle" type="button" aria-label="Listen"></button>
   </div>
+  <p class="lock-report" id="lockReport" role="status" hidden></p>
   <a class="movie-on" id="movieOn" href="/watch" hidden>
     <span class="movie-icon" aria-hidden="true">🎬</span>
     <span class="movie-text"><strong id="movieTitle">A movie is on</strong><span id="movieSub">Watch it with everyone, in step</span></span>
@@ -1110,7 +1114,37 @@
     keepAwake();
     if (!ws || ws.readyState > 1) { connState = 'reconnecting'; connect(); }
   }
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) wakeUp(); });
+  // Lock check: while the screen is locked (or the page is in the background) count every time the sound
+  // stalls or the connection drops; back on the page, say how it went. Locking the phone for 5 minutes is then the
+  // whole test that sound survives the lock screen.
+  var STALL_MS = 1500, LOCK_REPORT_AFTER_S = 30;
+  var lockWatch = { since: 0, stalls: 0, stallMs: 0, underruns: 0, reconnects: 0 };
+  function lockWatchStart() {
+    if (!listening) return;
+    lockWatch = { since: nowMs(), stalls: 0, stallMs: 0, underruns: underruns, reconnects: reconnects };
+  }
+  function lockWatchEnd() {
+    if (!lockWatch.since) return;
+    var away = (nowMs() - lockWatch.since) / 1000, w = lockWatch;
+    lockWatch = { since: 0, stalls: 0, stallMs: 0, underruns: 0, reconnects: 0 };
+    if (!listening || away < LOCK_REPORT_AFTER_S) return;
+    if (nowMs() - lastMessage > STALL_MS) w.stalls++;          // stalled right up to now
+    var drops = w.stalls + (reconnects - w.reconnects), skips = underruns - w.underruns;
+    var mins = Math.floor(away / 60), secs = Math.round(away % 60);
+    var took = mins ? mins + ' min ' + secs + ' s' : secs + ' s';
+    var el = $('lockReport');
+    el.hidden = false;
+    el.className = 'lock-report' + (drops ? ' bad' : '');
+    el.textContent = drops
+      ? 'Locked for ' + took + ': the sound stopped ' + (drops === 1 ? 'once' : drops + ' times') + '. ' +
+        (background ? 'Your phone paused it to save power.' : 'Turn on “Keep playing when the screen locks” below, then tap play again.')
+      : 'Locked for ' + took + ': the music never stopped ✓' + (skips ? ' (' + skips + ' tiny skip' + (skips === 1 ? '' : 's') + ')' : '');
+    clearTimeout(lockWatchEnd.timer);
+    lockWatchEnd.timer = setTimeout(function () { el.hidden = true; }, 20000);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) lockWatchStart(); else { lockWatchEnd(); wakeUp(); }
+  });
   window.addEventListener('pageshow', wakeUp);
   window.addEventListener('online', wakeUp);
 
@@ -1220,8 +1254,10 @@
   }
 
   // ---------------------------------------------------------------- network
+  var reconnects = 0;
   function connect() {
     if (!listening) return;
+    if (connState !== 'idle') reconnects++;
     clearTimeout(reconnectTimer);
     clearTimeout(pingTimer);
     if (connState !== 'connecting') connState = connState === 'idle' ? 'connecting' : 'reconnecting';
@@ -1249,6 +1285,10 @@
     };
     sock.onmessage = function (ev) {
       if (ws !== sock) return;
+      if (lockWatch.since) {                       // locked: did the stream ever stall?
+        var gap = nowMs() - lastMessage;
+        if (gap > STALL_MS) { lockWatch.stalls++; lockWatch.stallMs += gap; }
+      }
       lastMessage = nowMs();
       if (typeof ev.data === 'string') handleText(ev.data);
       else playChunk(ev.data);
@@ -1731,8 +1771,10 @@
                rate: fmt && fmt.rate, ctxState: ctx && ctx.state,
                buffered: ctx ? nextTime - ctx.currentTime : 0, channel: channelId, channels: channels.length,
                role: role, rolePref: rolePref, channelDelay: channelDelay, clockOffset: clockOffset,
-               clockRtt: clockRtt, syncErr: syncErr, trimMs: trimMs, volume: volume, level: viz.level };
+               clockRtt: clockRtt, syncErr: syncErr, trimMs: trimMs, volume: volume, level: viz.level,
+               reconnects: reconnects };
     },
+    lockReportAfter: function (seconds) { LOCK_REPORT_AFTER_S = seconds; },
     serverToEpoch: function (serverMs) {
       return clockOffset === null ? null : performance.timeOrigin + serverMs - clockOffset;
     }

@@ -25,7 +25,7 @@ Every way sound can move between your devices today, and how to check each one.
 | 18 | Send phone photos and videos to the laptop | Paired phone → **Photos & files** → **Send photos & videos** | New, test it |
 | 19 | Watch the laptop's videos and photos on the phone or TV | Paired device → **Photos & files** → tap a video | New, test it |
 | 20 | A guest can't see your files | Unpaired device opens `/files` | New, test it: it should ask to pair |
-| 21 | Phone keeps playing with the screen locked | iPhone listening, press the side button | New, test it: this is the fix for the drops every 10 to 30 s |
+| 21 | Phone keeps playing with the screen locked | iPhone listening, press the side button, wait 5 minutes, unlock | New, test it: the page then says whether the music ever stopped |
 | 22 | Host turns one phone down or mutes it | Control page → **Speakers** | New, test it |
 | 23 | Guest invites a friend and sees "Host your own" | Listening page → **Invite someone in the room**, **Host your own →** | New, test it |
 | 24 | Host the party from an Android phone | Android app → **Start the party**; guests scan the QR code | New, test it |

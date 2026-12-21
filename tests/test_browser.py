@@ -132,6 +132,34 @@ def test_two_devices_form_a_synced_stereo_pair(server, browser):
     assert errors == [[], []]
 
 
+def test_locked_phone_reports_whether_the_sound_kept_going(server, browser):
+    """P0: lock the phone for 5 minutes and the music never drops. The page checks this itself: back from the lock
+    screen, it says whether the sound ever stopped."""
+    page = browser.new_page()
+    errors = watch_errors(page)
+    page.goto(server + "/")
+    page.wait_for_selector("#channel option", state="attached")
+    page.click("#toggle")
+    page.wait_for_function("wavelength.state().status.indexOf('Playing') === 0", timeout=10000)
+    page.evaluate("wavelength.lockReportAfter(2)")
+    lock = """(hidden) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => hidden ? 'hidden' : 'visible' });
+        document.dispatchEvent(new Event('visibilitychange'));
+    }"""
+    page.evaluate(lock, True)
+    time.sleep(3)
+    page.evaluate(lock, False)
+    report = page.locator("#lockReport")
+    report.wait_for(state="visible", timeout=3000)
+    assert "never stopped" in report.inner_text(), report.inner_text()
+    page.evaluate(lock, True)                               # a short look away says nothing
+    page.evaluate(lock, False)
+    page.click("#toggle")
+    assert errors == []
+    page.close()
+
+
 def wifi_ip():
     """This machine's Wi-Fi address, so a page opened there counts as a guest and not as the host."""
     try:
