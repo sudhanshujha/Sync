@@ -13,7 +13,7 @@ from app.core import door as door_mod
 from app.core.door import Door
 from app.core.http import NotFound
 from app.services.files.service import FilesService
-from app.services.watch.service import SEEN_S, WatchService, clean_position
+from app.services.watch.service import SEEN_S, WatchService, clean_position, start_at, youtube_id
 from helpers import make_app
 
 
@@ -140,3 +140,43 @@ def test_only_the_party_watches_and_only_the_host_controls(guests, drive):
             await g.close()
             await client.close()
     asyncio.run(go())
+
+
+def test_youtube_links():
+    vid = "dQw4w9WgXcQ"
+    for link in (vid, f"https://www.youtube.com/watch?v={vid}&list=x", f"https://youtu.be/{vid}?si=abc",
+                 f"youtube.com/shorts/{vid}", f"https://m.youtube.com/watch?v={vid}", f"https://www.youtube.com/live/{vid}",
+                 f"https://music.youtube.com/watch?v={vid}", f"https://www.youtube-nocookie.com/embed/{vid}"):
+        assert youtube_id(link) == vid, link
+    for bad in ("", "https://vimeo.com/123", "https://youtube.com.evil.example/watch?v=" + vid,
+                "https://www.youtube.com/watch?v=short", "javascript:alert(1)"):
+        with pytest.raises(ValueError):
+            youtube_id(bad)
+    assert start_at(f"https://youtu.be/{vid}?t=90") == 90
+    assert start_at(f"https://youtube.com/watch?v={vid}&t=1m30s") == 90
+    assert start_at(f"https://youtu.be/{vid}") == 0
+
+
+def test_youtube_and_other_apps():
+    clock = Clock()
+    w = WatchService(now=clock)
+    w.start_youtube("https://youtu.be/dQw4w9WgXcQ?t=42")
+    out = w.public()
+    assert out["kind"] == "youtube" and out["youtube"] == "dQw4w9WgXcQ" and out["position"] == 42 and "src" not in out
+    w.play()
+    clock.t += 3
+    assert w.where() == 45
+
+    with pytest.raises(ValueError):
+        w.start_elsewhere("Stranger Things", "Pirate Bay")
+    w.start_elsewhere("Stranger Things S4E1", "Netflix")
+    assert w.public()["app"] == "Netflix" and w.public()["title"] == "Stranger Things S4E1"
+    w.play(position=600, countdown=5)                       # everyone presses play on GO
+    clock.t += 3
+    assert w.where() == 600                                 # still counting down
+    clock.t += 4
+    assert w.where() == 602
+    w.play(countdown=99)
+    assert w.at - clock.t == 10                             # a countdown is at most 10 s
+    w.set_duration(3600)
+    assert w.duration is None                               # nobody's player can tell us a Netflix length

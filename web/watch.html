@@ -39,6 +39,15 @@
   .row button.primary { background: var(--fg); color: #000; }
   .seek { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .seek input { flex: 1; accent-color: var(--accent); }
+  #yt, #yt iframe { width: 100%; aspect-ratio: 16 / 9; max-height: calc(100dvh - 190px); border: 0; background: #000; }
+  .elsewhere { text-align: center; padding: 28px 20px; display: grid; gap: 10px; justify-items: center; }
+  .elsewhere .app { font-size: 14px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+  .elsewhere .clock { font-size: clamp(56px, 18vw, 120px); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+  .elsewhere .clock.go { color: var(--accent); }
+  .elsewhere .say { font-size: 18px; font-weight: 700; }
+  .elsewhere .how { font-size: 14px; color: var(--muted); max-width: 420px; }
+  .elsewhere.flash { animation: flash .6s ease-out; }
+  @keyframes flash { from { background: rgba(30,215,96,.35); } to { background: transparent; } }
 </style>
 </head>
 <body>
@@ -49,11 +58,18 @@
 
 <div class="stage" id="stage">
   <video id="video" playsinline preload="auto" hidden></video>
+  <div id="ytBox" hidden><div id="yt"></div></div>
+  <div class="elsewhere" id="elsewhere" hidden aria-live="assertive">
+    <span class="app" id="eApp">Netflix</span>
+    <span class="clock" id="eClock">0:00</span>
+    <span class="say" id="eSay">Get ready</span>
+    <span class="how" id="eHow"></span>
+  </div>
   <button type="button" class="tap" id="tap" hidden><span class="big" aria-hidden="true">▶</span><strong>Tap to watch</strong><span id="tapSub">It joins in at the same moment as everyone else.</span></button>
   <div class="empty" id="empty">
     <div class="icon" aria-hidden="true">🎬</div>
     <strong id="emptyTitle">Nothing on yet</strong>
-    <span id="emptyText">When the host starts a movie it appears here, in step on every screen.</span>
+    <span id="emptyText">When the host starts something it appears here, in step on every screen.</span>
   </div>
 </div>
 
@@ -72,8 +88,8 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var video = $('video');
-  var st = null, src = '', started = false, offset = null, bestRtt = 1e9, samples = [], reported = false;
-  var lastErr = 0, muted = false, dragging = false;
+  var st = null, key = '', started = false, offset = null, bestRtt = 1e9, samples = [], reported = false;
+  var lastErr = 0, muted = false, dragging = false, player = null, ytFailed = '';
   try { muted = localStorage.getItem('wl.watchMuted') === '1'; } catch (e) { /* private mode */ }
 
   function fmt(s) {
@@ -86,8 +102,87 @@
   function hostNow() { return Date.now() / 1000 + (offset || 0); }
   function target() {
     if (!st || !st.on) return 0;
-    var t = st.playing ? st.position + (hostNow() - st.at) : st.position;
+    var now = hostNow();
+    var t = st.playing && now >= st.at ? st.position + (now - st.at) : st.position;
     return st.duration ? Math.min(t, st.duration) : t;
+  }
+  function countdownLeft() { return st && st.playing ? st.at - hostNow() : 0; }
+
+  // ---- players: one shape for the drive's <video> and YouTube's embedded player
+  function filePlayer() {
+    return {
+      ready: function () { return video.readyState >= 1 && !video.seeking; },
+      time: function () { return video.currentTime; },
+      seek: function (t) { video.currentTime = t; },
+      play: function () { var p = video.play(); if (p && p.catch) p.catch(function () { started = false; $('tap').hidden = false; }); },
+      pause: function () { video.pause(); },
+      paused: function () { return video.paused; },
+      ended: function () { return video.ended; },
+      rate: function (r) { video.playbackRate = r; },
+      mute: function (m) { video.muted = m; },
+      jumpAt: 0.6, nudges: true,
+      stop: function () { video.pause(); video.removeAttribute('src'); video.load(); }
+    };
+  }
+  var ytApi = null;
+  function loadYouTube() {
+    if (ytApi) return ytApi;
+    ytApi = new Promise(function (resolve) {
+      window.onYouTubeIframeAPIReady = function () { resolve(window.YT); };
+      var tag = document.createElement('script');
+      tag.src = 'https://www.youtube.com/iframe_api';
+      tag.onerror = function () { ytFailed = 'This screen can’t reach YouTube. It needs the internet, as well as the Wi-Fi.'; showYtError(); };
+      document.head.appendChild(tag);
+    });
+    return ytApi;
+  }
+  function showYtError() { setStatus(ytFailed, false); }
+  function youtubePlayer(id, at) {
+    var yt = null, ok = false, wantPlay = false;
+    var api = {
+      ready: function () { return ok; },
+      time: function () { return ok ? yt.getCurrentTime() : 0; },
+      seek: function (t) { if (ok) yt.seekTo(t, true); },
+      play: function () { wantPlay = true; if (ok) yt.playVideo(); },
+      pause: function () { wantPlay = false; if (ok) yt.pauseVideo(); },
+      paused: function () { if (!ok) return true; var s = yt.getPlayerState(); return s !== 1 && s !== 3; },  // 1 playing, 3 buffering
+      ended: function () { return ok && yt.getPlayerState() === 0; },
+      rate: function () {},                                     // YouTube only has big speed steps: jump instead
+      mute: function (m) { if (ok) { if (m) yt.mute(); else yt.unMute(); } },
+      jumpAt: 0.35, nudges: false,
+      stop: function () {
+        try { if (yt) yt.destroy(); } catch (e) { /* gone already */ }
+        $('ytBox').textContent = '';
+        var div = document.createElement('div'); div.id = 'yt'; $('ytBox').appendChild(div);   // ready for the next one
+      }
+    };
+    loadYouTube().then(function (YT) {
+      if (player !== api) return;                              // another video was started meanwhile
+      yt = new YT.Player('yt', {
+        videoId: id, host: 'https://www.youtube-nocookie.com',
+        playerVars: { playsinline: 1, controls: 0, disablekb: 1, rel: 0, modestbranding: 1, start: Math.floor(at || 0), origin: location.origin },
+        events: {
+          onReady: function () {
+            ok = true; api.mute(muted);
+            var d = yt.getDuration(), title = (yt.getVideoData() || {}).title;
+            if (!reported && (d > 0 || title)) report(d > 0 ? d : null, title);
+            if (wantPlay) yt.playVideo();
+            steer();
+          },
+          onError: function (e) {
+            ytFailed = (e.data === 101 || e.data === 150) ? 'The owner of this video doesn’t let it play outside YouTube. Try another one.'
+                     : e.data === 100 ? 'This video was removed or made private.' : 'YouTube couldn’t play this video.';
+            showYtError();
+          }
+        }
+      });
+    });
+    return api;
+  }
+  function report(seconds, title) {
+    reported = true;
+    fetch('/api/watch/duration', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ seconds: seconds, title: title }) }).catch(function () {});
   }
 
   function poll() {
@@ -105,81 +200,130 @@
     }).catch(function (e) { if (e !== 0) setStatus('Can’t reach the host. Retrying…', false); });
   }
 
+  function hideAll() { video.hidden = true; $('ytBox').hidden = true; $('elsewhere').hidden = true; }
   function showEmpty(title, text, link) {
-    $('empty').hidden = false; video.hidden = true; $('tap').hidden = true; $('bar').hidden = true;
+    hideAll(); $('empty').hidden = false; $('tap').hidden = true; $('bar').hidden = true;
     $('emptyTitle').textContent = title;
-    $('emptyText').innerHTML = '';
-    $('emptyText').appendChild(document.createTextNode(text + ' '));
+    $('emptyText').textContent = text + ' ';
     if (link) { var a = document.createElement('a'); a.href = '/'; a.textContent = 'Go to the party'; $('emptyText').appendChild(a); }
     document.title = 'Watch together · Wavelength';
   }
 
   function apply(d) {
     var was = st; st = d;
+    var newKey = d.on ? d.kind + ':' + (d.src || d.youtube || d.title) : '';
+    if (newKey !== key) {                                       // a different video: set up its player
+      if (player) player.stop();
+      player = null; reported = false; ytFailed = ''; key = newKey; hideAll();
+      if (d.on && d.kind === 'file') { video.src = d.src; video.load(); player = filePlayer(); video.hidden = false; }
+      else if (d.on && d.kind === 'youtube') { $('ytBox').hidden = false; player = youtubePlayer(d.youtube, d.position); }
+      else if (d.on) { $('elsewhere').hidden = false; }
+      if (player) player.mute(muted);
+    }
     if (!d.on) {
-      if (src) { video.pause(); video.removeAttribute('src'); video.load(); src = ''; reported = false; }
       $('title').textContent = 'Watch together';
-      showEmpty('Nothing on yet', 'When the host starts a movie it appears here, in step on every screen.');
+      showEmpty('Nothing on yet', 'When the host starts something it appears here, in step on every screen.');
       return;
     }
-    $('empty').hidden = true; video.hidden = false; $('bar').hidden = false;
+    $('empty').hidden = true; $('bar').hidden = false;
     $('title').textContent = d.title; document.title = d.title + ' · Watch together';
-    if (d.src !== src) { src = d.src; reported = false; video.src = src; video.load(); }
-    $('tap').hidden = started;
-    if (!started) setStatus(d.playing ? 'Playing now · tap the video to join in' : 'Paused by the host · tap the video to get ready', false);
+    var other = d.kind === 'elsewhere';
+    $('tap').hidden = started || other;                       // nothing to play here for Netflix and friends
+    $('soundBtn').hidden = $('fullBtn').hidden = other;
     $('playBtn').hidden = !d.control; $('seekRow').hidden = !d.control;
-    $('playBtn').textContent = d.playing ? 'Pause for everyone' : 'Play for everyone';
-    if (was && was.seq !== d.seq) lastErr = 0;
+    $('playBtn').textContent = d.playing ? 'Pause for everyone' : (other ? 'Count down and play for everyone' : 'Play for everyone');
+    if (!started) setStatus(d.playing ? 'Playing now · tap the video to join in' : 'Paused by the host · tap the video to get ready', false);
+    if (was && was.seq !== d.seq) {
+      lastErr = 0;
+      if (other && was.playing && !d.playing) flash();
+    }
     steer();
   }
 
   // Keep this player in step: jump when far off, otherwise speed up or slow down a touch until it's caught up.
   function steer() {
-    if (!st || !st.on || !started || video.readyState < 1 || video.seeking) return;
-    var want = target(), err = video.currentTime - want;
-    if (st.playing && !(st.duration && want >= st.duration)) {
-      if (Math.abs(err) > 0.6) { video.currentTime = want + 0.05; video.playbackRate = 1; }
-      else if (Math.abs(err) > 0.04) video.playbackRate = Math.max(0.92, Math.min(1.08, 1 - err * 0.5));
-      else video.playbackRate = 1;
-      if (video.paused) { var p = video.play(); if (p && p.catch) p.catch(function () { started = false; $('tap').hidden = false; }); }
+    if (!st || !st.on) return;
+    if (st.kind === 'elsewhere') return tickElsewhere();
+    if (!started || !player || !player.ready()) return;
+    var want = target(), err = player.time() - want, waiting = countdownLeft() > 0;
+    if (st.playing && !waiting && !(st.duration && want >= st.duration)) {
+      if (Math.abs(err) > player.jumpAt) { player.seek(want + (player.nudges ? 0.05 : 0.2)); player.rate(1); }
+      else if (player.nudges && Math.abs(err) > 0.04) player.rate(Math.max(0.92, Math.min(1.08, 1 - err * 0.5)));
+      else player.rate(1);
+      if (player.paused()) player.play();
     } else {
-      if (!video.paused) video.pause();
-      video.playbackRate = 1;
-      if (Math.abs(err) > 0.25) video.currentTime = want;
+      if (!player.paused()) player.pause();
+      player.rate(1);
+      if (Math.abs(err) > 0.25) player.seek(want);
     }
     lastErr = err;
+    if (ytFailed) return showYtError();
     var n = (st.watching || []).length;
     var who = n > 1 ? ' · ' + n + ' screens watching' : '';
-    var ended = video.ended || (st.duration && want >= st.duration - 0.05);
-    if (ended) setStatus('The end · the host can play it again' + who, true);
+    var ended = player.ended() || (st.duration && want >= st.duration - 0.05);
+    if (waiting) setStatus('Starting in ' + Math.ceil(countdownLeft()) + '…' + who, true);
+    else if (ended) setStatus('The end · the host can play it again' + who, true);
     else if (!st.playing) setStatus('Paused by the host' + who, true);
-    else if (Math.abs(err) < 0.15) setStatus('In step with everyone' + who, true);
+    else if (Math.abs(err) < (player.nudges ? 0.15 : 0.5)) setStatus('In step with everyone' + who, true);
     else setStatus('Catching up…' + who, false);
-    if (!dragging && st.duration) { $('seek').max = Math.floor(st.duration); $('seek').value = Math.floor(want); }
-    $('tNow').textContent = fmt(want); $('tEnd').textContent = fmt(st.duration);
+    showClock(want);
+  }
+
+  // Netflix, Prime Video and the rest: no web page may steer them, so everyone plays in their own app and this
+  // screen is the shared clock: get to the same spot, press play on GO, pause when it says pause.
+  function tickElsewhere() {
+    var want = target(), left = countdownLeft(), n = (st.watching || []).length;
+    $('eApp').textContent = st.app;
+    var clock = $('eClock'), say = $('eSay'), how = $('eHow');
+    clock.classList.remove('go');
+    if (st.playing && left > 0) {
+      clock.textContent = Math.ceil(left);
+      say.textContent = 'Press play on GO';
+      how.textContent = 'Have ' + st.title + ' open in ' + st.app + ', paused at ' + fmt(st.position) + '.';
+    } else if (st.playing && hostNow() - st.at < 2) {
+      clock.textContent = 'GO'; clock.classList.add('go');
+      say.textContent = 'Press play now';
+      how.textContent = '';
+    } else if (st.playing) {
+      clock.textContent = fmt(want);
+      say.textContent = 'Everyone should be at this time';
+      how.textContent = 'A few seconds out? Skip in ' + st.app + ' to match. When the host pauses, this screen tells you.';
+    } else {
+      clock.textContent = fmt(want);
+      say.textContent = st.begun ? 'Paused · pause yours too' : 'Get ready';
+      how.textContent = 'Open ' + st.title + ' in ' + st.app + ' on your own account, go to ' + fmt(want) +
+                        ' and pause. The host starts a countdown and everyone presses play together.';
+    }
+    setStatus((st.playing ? (left > 0 ? 'Counting down' : 'Playing in ' + st.app) : 'Paused') + (n > 1 ? ' · ' + n + ' people here' : ''), true);
+    showClock(want);
+  }
+  function flash() {
+    var e = $('elsewhere'); e.classList.remove('flash'); void e.offsetWidth; e.classList.add('flash');
+    if (navigator.vibrate) navigator.vibrate(200);
+  }
+  function showClock(want) {
+    if (!dragging) { $('seek').max = Math.floor(st.duration || Math.max(want + 600, 3600)); $('seek').value = Math.floor(want); }
+    $('tNow').textContent = fmt(want); $('tEnd').textContent = st.duration ? fmt(st.duration) : '';
   }
 
   function setStatus(text, ok) { $('status').textContent = text; $('dot').className = 'dot' + (ok ? ' ok' : ''); }
 
   video.addEventListener('loadedmetadata', function () {
-    if (!reported && isFinite(video.duration) && video.duration > 0) {
-      reported = true;
-      fetch('/api/watch/duration', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                      body: JSON.stringify({ seconds: video.duration }) }).catch(function () {});
-    }
+    if (!reported && isFinite(video.duration) && video.duration > 0) report(video.duration, null);
     steer();
   });
 
   $('tap').addEventListener('click', function () {
     started = true; $('tap').hidden = true;
-    video.muted = muted;
-    var p = video.play();                       // this tap is what lets the phone play sound
-    if (p && p.catch) p.catch(function () {});
-    if (!st || !st.playing) video.pause();
+    if (player) {
+      player.mute(muted);
+      player.play();                              // this tap is what lets the phone play sound
+      if (!st || !st.playing || countdownLeft() > 0) player.pause();
+    }
     steer();
   });
 
-  function showSound() { $('soundBtn').textContent = muted ? 'Sound off' : 'Sound on'; video.muted = muted; }
+  function showSound() { $('soundBtn').textContent = muted ? 'Sound off' : 'Sound on'; if (player) player.mute(muted); }
   $('soundBtn').addEventListener('click', function () {
     muted = !muted; showSound();
     try { localStorage.setItem('wl.watchMuted', muted ? '1' : '0'); } catch (e) { /* private mode */ }
@@ -190,14 +334,17 @@
     var el = $('stage');
     if (document.fullscreenElement) document.exitFullscreen();
     else if (el.requestFullscreen) el.requestFullscreen().catch(function () {});
-    else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();      // iPhone: the video itself
+    else if (video.webkitEnterFullscreen && !video.hidden) video.webkitEnterFullscreen();      // iPhone: the video itself
   });
 
   function host(action, body) {
     return fetch('/api/watch/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json' },
                                            body: JSON.stringify(body || {}) }).then(function (r) { return r.json(); }).then(apply);
   }
-  $('playBtn').addEventListener('click', function () { host(st && st.playing ? 'pause' : 'play', { position: target() }); });
+  $('playBtn').addEventListener('click', function () {
+    if (st && st.playing) host('pause', { position: target() });
+    else host('play', { position: target(), countdown: st && st.kind === 'elsewhere' ? 5 : 0 });
+  });
   $('seek').addEventListener('input', function () { dragging = true; $('tNow').textContent = fmt(+$('seek').value); });
   $('seek').addEventListener('change', function () { dragging = false; host('seek', { position: +$('seek').value }); });
 
@@ -206,8 +353,11 @@
   setInterval(steer, 250);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
 
-  window.watch = { state: function () { return { on: !!(st && st.on), started: started, playing: !video.paused,
-    time: video.currentTime, target: target(), err: lastErr, offset: offset, rtt: bestRtt, rate: video.playbackRate }; } };
+  window.watch = { state: function () {
+    return { on: !!(st && st.on), kind: st && st.kind, started: started, playing: !!player && !player.paused(),
+             time: player ? player.time() : target(), target: target(), err: lastErr, offset: offset, rtt: bestRtt,
+             rate: video.playbackRate, countdown: countdownLeft(), clock: $('eClock').textContent, error: ytFailed };
+  } };
 })();
 </script>
 </body>

@@ -1,4 +1,12 @@
-"""Watch together: one video from the home drive, playing in step on every screen in the party.
+"""Watch together: one video playing in step on every screen in the party.
+
+It can come from three places:
+- the home drive: every screen streams the file from the host;
+- YouTube: every screen plays it in YouTube's own embedded player, which this page steers;
+- somewhere else, like Netflix or Prime Video, which no web page may control: each person plays it in their own
+  app, on their own account, and Wavelength gives everyone the same countdown and clock to start, pause and
+  check against.
+
 
 The host picks a video and plays, pauses and seeks it from the control page. Everyone in the party (and the
 laptop or a projector's browser) opens /watch, which plays the same video at the same moment. The host's clock
@@ -10,7 +18,9 @@ phones; they stream the file from the host, and only that one file, and only whi
 import asyncio
 import mimetypes
 import os
+import re
 import time
+from urllib.parse import parse_qs, urlsplit
 
 from aiohttp import web
 
@@ -21,6 +31,53 @@ from app.core.trust import LOCAL
 from app.services.files.service import kind_of
 
 SEEN_S = 6.0                # a screen that polled this recently counts as watching
+MAX_COUNTDOWN_S = 10
+APPS = ("Netflix", "Prime Video", "Disney+ Hotstar", "JioCinema", "Apple TV+", "Another app")
+_YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+
+def youtube_id(link):
+    """The 11-character video id in a YouTube link (watch, youtu.be, shorts, embed, live, music), or ValueError."""
+    link = str(link or "").strip()
+    if _YT_ID.match(link):
+        return link
+    try:
+        url = urlsplit(link if "//" in link else "https://" + link)
+    except ValueError:
+        url = None
+    host = (url.hostname or "").lower() if url else ""
+    if host.startswith("www.") or host.startswith("m."):
+        host = host.split(".", 1)[1]
+    vid = None
+    if host == "youtu.be":
+        vid = url.path.strip("/").split("/")[0]
+    elif host in ("youtube.com", "music.youtube.com", "youtube-nocookie.com"):
+        parts = [p for p in url.path.split("/") if p]
+        if parts[:1] == ["watch"]:
+            vid = (parse_qs(url.query).get("v") or [""])[0]
+        elif len(parts) >= 2 and parts[0] in ("shorts", "embed", "live", "v"):
+            vid = parts[1]
+    if not vid or not _YT_ID.match(vid):
+        raise ValueError("That isn't a YouTube video link. Copy it from the Share button on YouTube.")
+    return vid
+
+
+def start_at(link):
+    """Where a YouTube link says to start (?t=90, ?t=1m30s), in seconds."""
+    try:
+        t = (parse_qs(urlsplit(str(link)).query).get("t") or ["0"])[0]
+    except ValueError:
+        return 0.0
+    m = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?", t)
+    if not m:
+        return 0.0
+    h, mi, sec = (int(x or 0) for x in m.groups())
+    return float(h * 3600 + mi * 60 + sec)
+
+
+def clean_title(value, fallback):
+    title = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", "", str(value or ""))).strip()[:100]
+    return title or fallback
 
 
 def clean_position(value, duration=None):
@@ -41,8 +98,13 @@ class WatchService(Service):
 
     def __init__(self, door=None, pairing=None, files=None, host_name="Host", now=time.time):
         self.door, self.pairing, self.files, self.host_name, self.now = door, pairing, files, host_name, now
+        self.kind = None                # "file", "youtube" or "elsewhere"; None when nothing is on
+        self.title = None
         self.path = None                # path inside the home drive
         self.real = None
+        self.youtube = None             # YouTube video id
+        self.app = None                 # for "elsewhere": Netflix, Prime Video...
+        self.begun = False
         self.playing = False
         self.position = 0.0             # seconds into the video at host time `at`
         self.at = 0.0
@@ -58,25 +120,52 @@ class WatchService(Service):
         real = self.files.resolve(rel)                      # NotFound if it isn't in the drive
         if kind_of(real) != "video":
             raise ValueError("Pick a video")
+        self._begin("file", os.path.splitext(os.path.basename(str(rel)))[0])
         self.path, self.real = str(rel), real
+
+    def start_youtube(self, link):
+        vid = youtube_id(link)
+        self._begin("youtube", None)
+        self.youtube, self.position = vid, start_at(link)
+
+    def start_elsewhere(self, title, app):
+        if app not in APPS:
+            raise ValueError("Pick where it's playing: " + ", ".join(APPS))
+        self._begin("elsewhere", clean_title(title, "Something on " + app))
+        self.app = app
+
+    def _begin(self, kind, title):
+        self.kind, self.title = kind, title
+        self.path = self.real = self.youtube = self.app = None
         self.duration, self.playing, self.position, self.at = None, False, 0.0, self.now()
+        self.begun = False              # has anyone pressed play yet
         self._seen.clear()
         self._bump()
         self.video_id = self.seq
 
+    @property
+    def on(self):
+        return self.kind is not None
+
     def where(self, now=None):
         """Seconds into the video right now."""
-        if not self.playing:
+        now = now or self.now()
+        if not self.playing or now < self.at:              # paused, or still counting down
             return self.position
-        pos = self.position + ((now or self.now()) - self.at)
+        pos = self.position + (now - self.at)
         return min(pos, self.duration) if self.duration else pos
 
-    def play(self, position=None):
+    def play(self, position=None, countdown=0):
+        """countdown: start this many seconds from now, so everyone can press play on the same GO."""
         self._need()
         self.position = clean_position(self.where() if position is None else position, self.duration)
         if position is None and self.duration and self.position >= self.duration - 0.5:
             self.position = 0.0                          # at the end: Play starts it again
-        self.at, self.playing = self.now(), True
+        try:
+            countdown = min(MAX_COUNTDOWN_S, max(0.0, float(countdown or 0)))
+        except (TypeError, ValueError):
+            countdown = 0.0
+        self.at, self.playing, self.begun = self.now() + countdown, True, True
         self._bump()
 
     def pause(self, position=None):
@@ -95,17 +184,17 @@ class WatchService(Service):
             seconds = float(seconds)
         except (TypeError, ValueError):
             return
-        if self.path and seconds == seconds and 0 < seconds < 100 * 3600:
+        if self.on and self.kind != "elsewhere" and seconds == seconds and 0 < seconds < 100 * 3600:
             self.duration = round(seconds, 3)
 
     def stop(self):
-        self.path = self.real = None
+        self.kind = self.title = self.path = self.real = self.youtube = self.app = None
         self.playing, self.position, self.duration = False, 0.0, None
         self._seen.clear()
         self._bump()
 
     def _need(self):
-        if not self.path:
+        if not self.on:
             raise NotFound("Nothing is on: pick a video first")
 
     def _bump(self):
@@ -122,21 +211,26 @@ class WatchService(Service):
     def public(self, viewer=None):
         """viewer: who is asking; they count as a screen watching. None for a peek."""
         now = self.now()
-        if viewer is not None and self.path:
+        if viewer is not None and self.on:
             self._seen[viewer[0]] = (viewer[1], viewer[2], now)
-        out = {"on": bool(self.path), "seq": self.seq, "now": now,
+        out = {"on": self.on, "seq": self.seq, "now": now,
                "host": viewer is None or viewer[0] == "host"}
-        if self.path:
-            out.update({"title": os.path.splitext(os.path.basename(self.path))[0], "path": self.path,
-                        "src": f"/watch/video?v={self.video_id}", "playing": self.playing,
+        if self.on:
+            out.update({"kind": self.kind, "title": self.title or "A YouTube video", "playing": self.playing,
                         "position": self.position, "at": self.at, "duration": self.duration,
-                        "watching": self.watching()})
+                        "begun": self.begun, "watching": self.watching()})
+            if self.kind == "file":
+                out.update({"path": self.path, "src": f"/watch/video?v={self.video_id}"})
+            elif self.kind == "youtube":
+                out["youtube"] = self.youtube
+            else:
+                out["app"] = self.app
         return out
 
     # ---- Service
     async def state(self):
-        return {"watch": {"on": bool(self.path), "title": self.public().get("title"),
-                          "playing": self.playing, "watching": len(self.watching()) if self.path else 0}}
+        return {"watch": {"on": self.on, "kind": self.kind, "title": self.public().get("title"),
+                          "playing": self.playing, "watching": len(self.watching()) if self.on else 0}}
 
     def routes(self):
         return [("GET", "/watch", self.page),
@@ -169,7 +263,7 @@ class WatchService(Service):
 
     async def video(self, request):
         self._who(request)
-        if not self.real or not os.path.isfile(self.real):
+        if self.kind != "file" or not self.real or not os.path.isfile(self.real):
             raise web.HTTPNotFound(text="Nothing is on")
         ctype = mimetypes.guess_type(self.real)[0] or "application/octet-stream"
         if self.real.lower().endswith(".mov"):
@@ -191,12 +285,19 @@ class WatchService(Service):
 
     @hosts_only
     async def api_start(self, request):
-        self.start((await self._body(request)).get("path"))
+        body = await self._body(request)
+        if body.get("youtube"):
+            self.start_youtube(body["youtube"])
+        elif body.get("app"):
+            self.start_elsewhere(body.get("title"), body["app"])
+        else:
+            self.start(body.get("path"))
         return web.json_response(self._answer())
 
     @hosts_only
     async def api_play(self, request):
-        self.play((await self._body(request)).get("position"))
+        body = await self._body(request)
+        self.play(body.get("position"), body.get("countdown"))
         return web.json_response(self._answer())
 
     @hosts_only
@@ -221,9 +322,12 @@ class WatchService(Service):
             raise web.HTTPUnsupportedMediaType(text="Send JSON with Content-Type: application/json.")
         if not same_origin(request):
             raise web.HTTPForbidden(text="Cross-site request refused.")
+        try:
+            body = await read_json(request)
+        except ValueError:
+            body = {}
         if self.duration is None:
-            try:
-                self.set_duration((await read_json(request)).get("seconds"))
-            except ValueError:
-                pass
-        return web.json_response({"duration": self.duration})
+            self.set_duration(body.get("seconds"))
+        if self.kind == "youtube" and not self.title and body.get("title"):
+            self.title = clean_title(body["title"], None)       # YouTube's own title, from the first player
+        return web.json_response({"duration": self.duration, "title": self.title})

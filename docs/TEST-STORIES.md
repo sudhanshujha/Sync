@@ -39,6 +39,9 @@ Every way sound can move between your devices today, and how to check each one.
 | 32 | Find anything on the drive: names, and words inside text, Word, Excel and PowerPoint files | Home drive page → **Find anything** | New, test it |
 | 33 | Share a file with the party to view, without copying it to their phones | Home drive page → open a file → **Share with the party**; guests see **Shared with you** | New, test it |
 | 34 | The host picks what to do from a list instead of hunting for buttons | Control page → **What do you want to do?** or ⌘K / Ctrl K | New, test it |
+| 35 | Everyone watches a YouTube video together, in step | Control page → **Watch together** → **YouTube** → paste a link | New, test it: each screen needs the internet too |
+| 36 | Everyone watches Netflix (or Prime Video, Hotstar…) together: one countdown to press play, one clock, a pause alert | Control page → **Watch together** → **Netflix & other apps** | New, test it: each person plays it in their own app, on their own account |
+| 37 | My paired phone is the laptop's touchpad, keyboard (with voice typing) and media remote, e.g. for the projector | Control page → **Setup** → **Phone remote** → on, then scan the code | New, test it: a Mac first asks you to allow it in Privacy & Security → Accessibility |
 
 ## How to run the new ones
 
