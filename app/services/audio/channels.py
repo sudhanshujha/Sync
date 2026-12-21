@@ -1,4 +1,4 @@
-"""Channels: named streams, each with its own Hub and audio source, saved to channels.json.
+"""Channels: named streams of sound, each with its own ChannelHub and source adapter, saved to channels.json.
 Keeps each channel's listeners in step: one shared delay, and Left/Right roles for a pair."""
 
 import copy
@@ -7,7 +7,8 @@ import logging
 import os
 import re
 
-from .hub import Hub
+from ...core.http import NotFound
+from .hub import ChannelHub
 from .roles import DEFAULT_DELAY_MS, MAX_DELAY_MS, MIN_DELAY_MS, ROLES, assign_roles, channel_delay
 
 log = logging.getLogger("wavelength")
@@ -24,8 +25,10 @@ _EXE_RE = re.compile(r"^[\w .()\-]+\.exe$", re.IGNORECASE)
 _ID_RE = re.compile(r"^[a-z0-9-]{1,40}$")
 
 
-class UnknownChannel(KeyError):
-    pass
+class UnknownChannel(NotFound):
+    def __init__(self, cid=""):
+        super().__init__("No such channel")
+        self.cid = cid
 
 
 def validate_name(name) -> str:
@@ -66,7 +69,7 @@ def slugify(name: str, taken) -> str:
 
 
 def _sync_message(delay):
-    return json.dumps({"type": "sync", "delay": delay})
+    return {"type": "sync", "delay": delay}
 
 
 class ChannelStore:
@@ -120,13 +123,16 @@ class Channel:
         self.name = name
         self.source = source
         self.hub = hub
-        self.worker = None              # the Source object, created on first listen
+        self.worker = None              # its MediaSource adapter, created on first listen
         self.delay = DEFAULT_DELAY_MS   # shared playback delay of this channel's listeners (ms)
 
 
 class ChannelManager:
     """Owns the channels. A channel's source runs only while the channel has listeners.
-    All methods run on the asyncio loop thread."""
+    All methods run on the asyncio loop thread.
+
+    make_source(source_config) -> MediaSource: builds the adapter for a channel (see adapters.catalog).
+    app_capture: (works, reason) for per-app sources on this machine."""
 
     def __init__(self, loop, pc_name, store, make_source, test_mode=False, app_capture=(True, "")):
         self.loop = loop
@@ -140,7 +146,7 @@ class ChannelManager:
             self._add(cfg)
 
     def _add(self, cfg):
-        hub = Hub(self.loop, self.pc_name, cfg["id"], cfg["name"])
+        hub = ChannelHub(self.loop, self.pc_name, cfg["id"], cfg["name"])
         ch = Channel(cfg["id"], cfg["name"], cfg["source"], hub)
         self.channels[ch.id] = ch
         return ch
@@ -204,7 +210,7 @@ class ChannelManager:
         for listener, role in zip(listeners, assign_roles([l.role_pref for l in listeners])):
             if listener.role != role:
                 listener.role = role
-                listener.push_text(json.dumps({"type": "role", "role": role, "pref": listener.role_pref}))
+                listener.push_text({"type": "role", "role": role, "pref": listener.role_pref})
         delay = channel_delay([l.delay_pref for l in listeners])
         if delay != ch.delay:
             ch.delay = delay
@@ -215,9 +221,9 @@ class ChannelManager:
         if not ch.hub.listeners or self.unavailable_reason(ch):
             return
         if ch.worker is None:
-            ch.worker = self.make_source(ch.source, ch.hub)
+            ch.worker = self.make_source(ch.source)
         if not ch.worker.running:
-            ch.worker.start()
+            ch.worker.start(ch.hub)
 
     # ---- editing
     def create(self, name, source):
@@ -264,7 +270,7 @@ class ChannelManager:
             ch.hub.send_text(message)
 
     def _channels_message(self):
-        return json.dumps({"type": "channels", "channels": self.public_list()})
+        return {"type": "channels", "channels": self.public_list()}
 
     def _describe(self, ch):
         return {"id": ch.id, "name": ch.name, "source": ch.source, "status": self.status(ch),

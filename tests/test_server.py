@@ -7,9 +7,10 @@ import pytest
 from aiohttp import WSMsgType, web
 from aiohttp.test_utils import TestClient, TestServer, make_mocked_request
 
-from app.channels import TEST_CHANNELS, ChannelManager, ChannelStore
-from app.server import api_state, create_app, is_local
-from app.sources import make_source_factory, tone_presets
+from app.adapters.common.tone import tone_presets
+from app.core.gateway import api_state
+from app.core.http import is_local
+from helpers import make_app
 
 
 class FakeSpeaker:
@@ -24,10 +25,8 @@ class FakeSpeaker:
 
 
 async def start(speaker=None):
-    store = ChannelStore(None, TEST_CHANNELS, test_mode=True)
-    manager = ChannelManager(asyncio.get_running_loop(), "PC", store, make_source_factory(True),
-                             test_mode=True, app_capture=(False, "test"))
-    client = TestClient(TestServer(create_app(manager, speaker, tone_presets, ["http://192.0.2.1:8765"])))
+    app, manager = make_app(asyncio.get_running_loop(), speaker, ["http://192.0.2.1:8765"])
+    client = TestClient(TestServer(app))
     await client.start_server()
     return client, manager
 
@@ -253,7 +252,7 @@ def test_unknown_host_names_are_refused():
 
 
 def test_allowed_hosts():
-    from app.server import allowed_hosts, host_name
+    from app.core.http import allowed_hosts, host_name
     names = allowed_hosts(["http://192.168.1.23:8765"], ["My-PC", "my-pc.local"])
     assert {"localhost", "127.0.0.1", "::1", "192.168.1.23", "my-pc", "my-pc.local"} <= names
     assert host_name("[::1]:8765") == "::1" and host_name("EXAMPLE.com") == "example.com"
@@ -261,7 +260,7 @@ def test_allowed_hosts():
 
 
 def test_local_name():
-    from app.server import local_name
+    from app.core.http import local_name
     assert local_name("BHOOMI-LAPTOP") == "bhoomi-laptop.local"
     assert local_name("my-pc.lan") == "my-pc.local"
     assert local_name("DESKTOP-4F7K2Q") == "desktop-4f7k2q.local"

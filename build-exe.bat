@@ -21,7 +21,7 @@ if errorlevel 1 goto fail
 
 echo Building dist\Wavelength.exe ...
 rem --console keeps the window: it shows the address and QR code to scan.
-".venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean --onefile --console --name Wavelength --icon assets\wavelength.ico --add-data "web;web" --hidden-import app.appcapture --hidden-import app.winaudio --hidden-import pycaw.pycaw wavelength.py
+".venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean --onefile --console --name Wavelength --icon assets\wavelength.ico --add-data "web;web" --hidden-import app.adapters.windows.wasapi --hidden-import app.adapters.windows.app_loopback --hidden-import app.adapters.windows.speaker --hidden-import app.adapters.windows.audio_sessions --hidden-import pycaw.pycaw wavelength.py
 if errorlevel 1 goto fail
 
 echo.

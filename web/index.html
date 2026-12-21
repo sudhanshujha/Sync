@@ -25,6 +25,7 @@
     }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   html { -webkit-text-size-adjust: 100%; }
   body {
     margin: 0; min-height: 100vh; display: flex; justify-content: center;
@@ -87,6 +88,50 @@
   #toggle.on { background: var(--fg); color: var(--bg); box-shadow: 0 0 0 calc(var(--level) * 16px) rgba(var(--accent-rgb), .22), 0 10px 26px -10px rgba(0,0,0,.6); }
 
   /* ---------------------------------------------------------------- cards and rows */
+  /* ---------------------------------------------------------------- the door (knock to join) */
+  #door { display: none; }
+  body.at-door #door { display: block; }
+  body.at-door main > :not(header):not(#door) { display: none; }
+  #door h1 { margin: 26px 0 6px; }
+  #door .lead { margin: 0 0 18px; color: var(--muted); }
+  .door-field { display: block; margin-top: 14px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  #knockName {
+    display: block; width: 100%; margin-top: 6px; padding: 13px 14px; border-radius: 14px; border: 1px solid var(--line);
+    background: var(--surface-2); font-size: 17px; font-weight: 600;
+  }
+  .emojis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 8px; }
+  .emojis button {
+    aspect-ratio: 1; border-radius: 14px; border: 2px solid transparent; background: var(--surface-2);
+    font-size: 24px; cursor: pointer;
+  }
+  .emojis button[aria-checked=true] { border-color: var(--accent); background: rgba(var(--accent-rgb), .14); }
+  .door-btn {
+    display: block; width: 100%; margin-top: 20px; padding: 15px; border: 0; border-radius: 999px; cursor: pointer;
+    background: var(--accent); color: var(--accent-fg); font-size: 17px; font-weight: 800;
+  }
+  .door-btn:disabled { opacity: .5; cursor: default; }
+  .door-btn.quiet { background: var(--surface-2); color: var(--fg); font-weight: 700; }
+  .door-msg { margin: 12px 0 0; font-size: 14px; color: var(--danger, #ff6b6b); min-height: 1.2em; }
+  .knocking { text-align: center; padding: 18px 0 6px; }
+  .knocking .me {
+    display: inline-grid; place-items: center; width: 112px; height: 112px; border-radius: 50%;
+    background: rgba(var(--accent-rgb), .14); font-size: 54px; position: relative;
+  }
+  .knocking .me::after {
+    content: ""; position: absolute; inset: -8px; border-radius: 50%; border: 2px solid var(--accent);
+    opacity: 0; animation: knockRing 2.6s ease-out infinite;
+  }
+  .knocking.heard .me::after { animation: none; }
+  @keyframes knockRing { 0% { transform: scale(.85); opacity: .9; } 70%, 100% { transform: scale(1.35); opacity: 0; } }
+  .knocking h2 { margin: 18px 0 4px; font-size: 22px; }
+  .knocking p { margin: 0 auto; max-width: 300px; color: var(--muted); }
+  .heard-chip {
+    display: inline-block; margin-top: 14px; padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 700;
+    background: var(--surface-2); color: var(--muted);
+  }
+  .knocking.heard .heard-chip { background: rgba(var(--accent-rgb), .16); color: var(--accent); }
+  @media (prefers-reduced-motion: reduce) { .knocking .me::after { animation: none; } }
+
   .card { margin-top: 14px; padding: 16px; border-radius: 16px; background: var(--surface); box-shadow: 0 1px 0 var(--line) inset; }
   .row + .row { margin-top: 18px; }
   .row-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
@@ -185,6 +230,26 @@
     <p id="status" role="status" aria-live="polite">Stopped</p>
   </header>
 
+  <section id="door" aria-live="polite">
+    <div id="doorForm">
+      <h1>Knock to join</h1>
+      <p class="lead" id="doorLead">The host lets guests in.</p>
+      <label class="door-field" for="knockName">Your name</label>
+      <input id="knockName" type="text" maxlength="24" autocomplete="nickname" placeholder="e.g. Riya">
+      <span class="door-field" id="emojiLabel">Pick an emoji</span>
+      <div class="emojis" id="emojis" role="radiogroup" aria-labelledby="emojiLabel"></div>
+      <button class="door-btn" id="knockBtn" type="button">Knock</button>
+      <p class="door-msg" id="doorMsg"></p>
+    </div>
+    <div class="knocking" id="doorWait" hidden>
+      <span class="me" id="waitEmoji">🎧</span>
+      <h2 id="waitTitle">Knocking…</h2>
+      <p id="waitText">Hold your phone near the host's laptop with the volume up, so it can hear you're in the room.</p>
+      <span class="heard-chip" id="heardChip">Not heard yet</span>
+      <button class="door-btn quiet" id="knockAgain" type="button">Knock again</button>
+    </div>
+  </section>
+
   <p class="eyebrow">Now playing</p>
   <h1 id="title">This PC</h1>
   <p id="source">Tap play to hear this PC's sound</p>
@@ -249,6 +314,7 @@
   <p id="stats">&nbsp;</p>
 </main>
 
+<script src="/knock-tone.js"></script>
 <script>
 (function () {
   'use strict';
@@ -695,6 +761,11 @@
         channelId = '';
         save('channel', '');
       }
+      if (ev && (ev.code === 4403 || ev.code === 4401 || ev.code === 1006)) {
+        // Removed by the host, the door was shut, or the connection was refused: ask the door what's up.
+        checkDoor().then(function (inside) { if (inside) scheduleReconnect(); });
+        return;
+      }
       scheduleReconnect();
     };
     sock.onerror = function () { /* onclose follows */ };
@@ -938,7 +1009,137 @@
     else if (scheme.addListener) scheme.addListener(onScheme);
   }
 
+  // ---------------------------------------------------------------- the door: knock to join
+  // When the host asks guests to knock, this page shows a knock screen until the host lets this device in.
+  // While waiting, the phone plays its knock code as quiet high tones (knock-tone.js) so the host's PC can
+  // hear that it's really in the room.
+  var door = {
+    el: { form: $('doorForm'), wait: $('doorWait'), lead: $('doorLead'), name: $('knockName'),
+          emojis: $('emojis'), btn: $('knockBtn'), msg: $('doorMsg'), waitEmoji: $('waitEmoji'),
+          waitTitle: $('waitTitle'), waitText: $('waitText'), chip: $('heardChip'), again: $('knockAgain') },
+    emoji: String(load('emoji', '') || ''), code: null, ctx: null, toneTimer: null, pollTimer: null, open: false
+  };
+  door.el.name.value = String(load('name', '') || '');
+
+  function renderEmojis(list) {
+    if (door.el.emojis.childNodes.length) return;
+    if (list.indexOf(door.emoji) < 0) door.emoji = list[Math.floor(Math.random() * list.length)];
+    list.forEach(function (e) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.textContent = e; b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', e === door.emoji ? 'true' : 'false');
+      b.addEventListener('click', function () {
+        door.emoji = e;
+        var all = door.el.emojis.childNodes;
+        for (var i = 0; i < all.length; i++) all[i].setAttribute('aria-checked', all[i] === b ? 'true' : 'false');
+      });
+      door.el.emojis.appendChild(b);
+    });
+  }
+
+  function stopKnockTones() {
+    clearTimeout(door.toneTimer); door.toneTimer = null;
+    if (door.ctx) { try { door.ctx.close(); } catch (e) { /* ignore */ } door.ctx = null; }
+  }
+
+  function knockTones() {
+    // Play the code now and every few seconds, until the host answers. Needs the AudioContext made in the tap.
+    clearTimeout(door.toneTimer);
+    if (!door.ctx || !door.code || !window.KnockTone) return;
+    try { if (door.ctx.state !== 'running') door.ctx.resume(); KnockTone.play(door.ctx, door.code); }
+    catch (e) { /* tones are a bonus: the host can still let the guest in without them */ }
+    door.toneTimer = setTimeout(knockTones, KnockTone.sequenceMs() + 1700);
+  }
+
+  function showDoorForm(lead, msg) {
+    document.body.classList.add('at-door');
+    door.open = true;
+    door.el.form.hidden = false; door.el.wait.hidden = true;
+    door.el.lead.textContent = lead;
+    door.el.msg.textContent = msg || '';
+    door.el.btn.disabled = false;
+    door.el.btn.textContent = 'Knock';
+  }
+
+  function showWaiting(visitor) {
+    document.body.classList.add('at-door');
+    door.open = true;
+    door.el.form.hidden = true; door.el.wait.hidden = false;
+    door.el.waitEmoji.textContent = visitor.emoji;
+    var heard = !!visitor.heard, pc = friendlyName(pcName);
+    door.el.wait.className = 'knocking' + (heard ? ' heard' : '');
+    door.el.waitTitle.textContent = heard ? 'The host can hear you' : 'Knocking…';
+    door.el.waitText.textContent = heard
+      ? 'You’re on the list. Waiting for the host to let you in.'
+      : 'Hold your phone near ' + (pcName ? pc : 'the host’s laptop') + ' with the volume up, so it can hear you’re in the room.';
+    door.el.chip.textContent = heard ? '✓ Heard in the room' : 'Not heard yet';
+    door.el.again.hidden = !!door.ctx;      // after a reload there's no sound until the guest taps
+    door.el.again.textContent = 'Play my knock';
+  }
+
+  function enterParty() {
+    stopKnockTones();
+    clearTimeout(door.pollTimer);
+    door.open = false;
+    document.body.classList.remove('at-door');
+    setStatus('Stopped', false, 'You’re in! Tap play to listen.');
+  }
+
+  function applyDoor(d) {
+    renderEmojis(d.emojis || []);
+    var v = d.visitor;
+    if (d.admitted) { if (door.open) enterParty(); return true; }
+    if (listening) stop();
+    if (v && v.status === 'waiting') { door.code = v.code; showWaiting(v); }
+    else if (d.mode === 'locked') { stopKnockTones(); showDoorForm('The door is locked. Ask the host to open it.'); door.el.btn.disabled = true; }
+    else if (v && v.status === 'declined') { stopKnockTones(); showDoorForm('The host didn’t let you in this time.'); door.el.btn.textContent = 'Knock again'; }
+    else if (v && v.status === 'removed') { stopKnockTones(); showDoorForm('The host removed you from the party.'); door.el.btn.textContent = 'Knock again'; }
+    else showDoorForm('The host lets guests in. Say who you are.');
+    return false;
+  }
+
+  function checkDoor() {
+    return fetch('/api/door', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+      var inside = applyDoor(d);
+      clearTimeout(door.pollTimer);
+      if (!inside) door.pollTimer = setTimeout(checkDoor, d.visitor && d.visitor.status === 'waiting' ? 1200 : 4000);
+      return inside;
+    }, function () { return true; });     // can't tell: let the socket decide
+  }
+
+  function knock() {
+    var name = door.el.name.value.trim();
+    if (!name) { door.el.msg.textContent = 'Type your name so the host knows who’s knocking.'; door.el.name.focus(); return; }
+    save('name', name); save('emoji', door.emoji);
+    // Make the AudioContext inside the tap: phones only allow sound that a tap started.
+    stopKnockTones();
+    var AC = window.AudioContext || window.webkitAudioContext;
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; door.ctx = AC ? new AC() : null; }
+    catch (e) { door.ctx = null; }
+    door.el.btn.disabled = true; door.el.btn.textContent = 'Knocking…'; door.el.msg.textContent = '';
+    fetch('/api/knock', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ name: name, emoji: door.emoji }) })
+      .then(function (r) { return r.json().then(function (body) { return { ok: r.ok, body: body }; }); })
+      .then(function (res) {
+        if (!res.ok) { stopKnockTones(); showDoorForm(door.el.lead.textContent, res.body.error || 'Couldn’t knock. Try again.'); return; }
+        door.code = res.body.code;
+        showWaiting(res.body);
+        knockTones();
+        checkDoor();
+      }, function () { stopKnockTones(); showDoorForm(door.el.lead.textContent, 'Can’t reach the host. Check the Wi-Fi.'); });
+  }
+
+  door.el.btn.addEventListener('click', knock);
+  door.el.name.addEventListener('keydown', function (e) { if (e.key === 'Enter') knock(); });
+  door.el.again.addEventListener('click', function () {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!door.ctx && AC) { try { door.ctx = new AC(); } catch (e) { door.ctx = null; } }
+    door.el.again.hidden = true;
+    knockTones();
+  });
+
   showVolume(); showDelay(); showTrim(); showRole(); updateButton(); updateHeader(); ui.auto.checked = auto;
+  checkDoor();
   rafId = requestAnimationFrame(frame);
 
   // For automated tests.

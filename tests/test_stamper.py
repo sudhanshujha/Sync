@@ -3,7 +3,8 @@ import time
 
 import pytest
 
-from app.audioutil import Stamper, server_now_ms
+from app.adapters.common.pcm import Stamper
+from app.media.clock import server_now_ms
 
 
 def test_server_clock_is_monotonic_ms():

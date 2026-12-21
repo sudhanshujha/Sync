@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
 
-from app.audioutil import Rechunker, is_silent, label_for, pick_root_pid, to_stereo
+from app.adapters.common.apps import label_for, pick_root_pid
+from app.adapters.common.pcm import Rechunker, is_silent, to_stereo
 
 
 def pcm(*values):

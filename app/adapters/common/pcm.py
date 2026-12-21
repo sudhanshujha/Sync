@@ -1,18 +1,8 @@
-"""Pure audio helpers (no Windows APIs), shared by the capture sources."""
-
-import time
+"""Pure PCM helpers (no OS APIs) shared by the audio source adapters."""
 
 import numpy as np
 
 SILENCE_PEAK = 4    # |sample| <= 4 (about -78 dBFS) counts as silence
-
-_FRIENDLY_NAMES = {
-    "chrome.exe": "Google Chrome",
-    "firefox.exe": "Firefox",
-    "msedge.exe": "Microsoft Edge",
-    "spotify.exe": "Spotify",
-    "vlc.exe": "VLC",
-}
 
 
 def to_stereo(data: bytes, channels: int) -> bytes:
@@ -46,29 +36,6 @@ class Rechunker:
             out.append(bytes(self._buf[:self.size]))
             del self._buf[:self.size]
         return out
-
-
-def pick_root_pid(procs, exe):
-    """procs: iterable of (pid, ppid, name). Returns the lowest pid named `exe` whose parent is not
-    also `exe` (the app's main process; capturing its tree covers browser child processes), or None."""
-    exe = exe.lower()
-    matching = {pid: ppid for pid, ppid, name in procs if (name or "").lower() == exe}
-    roots = sorted(pid for pid, ppid in matching.items() if ppid not in matching)
-    return roots[0] if roots else None
-
-
-def label_for(exe: str) -> str:
-    """A readable name for a program: 'spotify.exe' -> 'Spotify'."""
-    exe = exe.lower()
-    if exe in _FRIENDLY_NAMES:
-        return _FRIENDLY_NAMES[exe]
-    stem = exe[:-4] if exe.endswith(".exe") else exe
-    return stem[:1].upper() + stem[1:]
-
-
-def server_now_ms() -> float:
-    """The server clock for chunk timestamps and clock sync (monotonic, in ms)."""
-    return time.monotonic() * 1000.0
 
 
 class Stamper:

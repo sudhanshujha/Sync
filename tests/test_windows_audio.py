@@ -27,12 +27,12 @@ class FakeHub:
     def __init__(self):
         self.formats, self.chunks, self.lock = [], [], threading.Lock()
 
-    def publish_format(self, rate, channels=2):
-        self.formats.append((rate, channels))
+    def open(self, fmt):
+        self.formats.append((fmt.params["rate"], fmt.params["channels"]))
 
-    def publish_audio(self, chunk, ts=None):
+    def write(self, frame):
         with self.lock:
-            self.chunks.append(chunk)
+            self.chunks.append(frame.data)
 
 
 def play_tone():
@@ -56,21 +56,21 @@ def dominant_hz(chunks, rate=48000):
 
 
 def test_probe_reports_support():
-    from app.appcapture import probe_app_capture
+    from app.adapters.windows.app_loopback import probe_app_capture
     ok, reason = probe_app_capture()
     assert ok, reason
 
 
 def test_app_capture_streams_the_app_and_survives_muting():
-    from app.appcapture import AppCapture
-    from app.winaudio import SpeakerMute
+    from app.adapters.windows.app_loopback import AppLoopbackSource
+    from app.adapters.windows.speaker import SpeakerControl
     proc = play_tone()
     hub = FakeHub()
-    capture = AppCapture(hub, "python.exe", find_pid=lambda exe: proc.pid)
-    speaker = SpeakerMute()
+    capture = AppLoopbackSource("python.exe", find_pid=lambda exe: proc.pid)
+    speaker = SpeakerControl()
     try:
         time.sleep(1.0)
-        capture.start()
+        capture.start(hub)
         time.sleep(1.5)
         before = len(hub.chunks)
         speaker.set(True)
@@ -87,9 +87,9 @@ def test_app_capture_streams_the_app_and_survives_muting():
 
 
 def test_app_capture_waits_for_missing_app():
-    from app.appcapture import AppCapture
-    capture = AppCapture(FakeHub(), "definitely-not-running.exe")
-    capture.start()
+    from app.adapters.windows.app_loopback import AppLoopbackSource
+    capture = AppLoopbackSource("definitely-not-running.exe")
+    capture.start(FakeHub())
     deadline = time.monotonic() + 5         # the first process scan can take ~1.5 s (psutil's cold cache)
     while capture.status != "Waiting for Definitely-not-running to start" and time.monotonic() < deadline:
         time.sleep(0.1)
@@ -98,8 +98,8 @@ def test_app_capture_waits_for_missing_app():
 
 
 def test_speaker_mute_restores_the_original_state():
-    from app.winaudio import SpeakerMute
-    speaker = SpeakerMute()
+    from app.adapters.windows.speaker import SpeakerControl
+    speaker = SpeakerControl()
     original = speaker.is_muted()
     speaker.set(not original)
     assert speaker.is_muted() == (not original)
@@ -108,7 +108,7 @@ def test_speaker_mute_restores_the_original_state():
 
 
 def test_list_app_sources_sees_a_playing_app():
-    from app.winaudio import list_app_sources
+    from app.adapters.windows.audio_sessions import list_app_sources
     proc = play_tone()
     try:
         time.sleep(1.5)

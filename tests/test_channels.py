@@ -3,32 +3,28 @@ import json
 
 import pytest
 
-from app.channels import (DEFAULT_CHANNELS, TEST_CHANNELS, ChannelManager, ChannelStore, UnknownChannel,
-                          slugify, validate_name, validate_source)
-from app.hub import Listener
+from app.services.audio.channels import (DEFAULT_CHANNELS, TEST_CHANNELS, ChannelManager, ChannelStore,
+                                         UnknownChannel, slugify, validate_name, validate_source)
+from helpers import closes, drain, make_listener
 
 
 class FakeSource:
-    def __init__(self, source, hub):
+    def __init__(self, source):
         self.source = source
-        self.hub = hub
+        self.hub = None
         self.running = False
         self.status = "Fake running"
         self.starts = 0
         self.stops = 0
 
-    def start(self):
+    def start(self, sink):
+        self.hub = sink
         self.running = True
         self.starts += 1
 
     def stop(self, wait=False, timeout=3.0):
         self.running = False
         self.stops += 1
-
-
-def drain(listener):
-    q = listener.queue
-    return [q.get_nowait() for _ in range(q.qsize())]
 
 
 @pytest.fixture
@@ -112,7 +108,7 @@ def test_store_without_path_returns_fresh_copies():
 def test_source_runs_only_while_someone_listens(loop):
     m = make_manager(loop)
     ch = m.resolve("tone-440")
-    a, b = Listener(None, "1"), Listener(None, "2")
+    a, b = make_listener("1"), make_listener("2")
     m.join(ch, a)
     assert ch.worker.running and ch.worker.starts == 1
     m.join(ch, b)
@@ -126,7 +122,7 @@ def test_source_runs_only_while_someone_listens(loop):
 
 def test_join_sends_the_channel_list(loop):
     m = make_manager(loop)
-    listener = Listener(None, "1")
+    listener = make_listener("1")
     m.join(m.resolve("tone-440"), listener)
     sent = [json.loads(x) for x in drain(listener) if isinstance(x, str)]
     assert [m for m in sent if m["type"] == "channels"][0] == {"type": "channels", "channels": [
@@ -144,7 +140,7 @@ def test_resolve_falls_back_to_first_channel(loop):
 def test_create_saves_and_broadcasts(loop, tmp_path):
     path = tmp_path / "c.json"
     m = make_manager(loop, ChannelStore(str(path), DEFAULT_CHANNELS, test_mode=True))
-    listener = Listener(None, "1")
+    listener = make_listener("1")
     m.join(m.resolve(""), listener)
     drain(listener)
     d = m.create("Kitchen", {"kind": "tone", "freq": 880})
@@ -165,7 +161,7 @@ def test_create_rejects_bad_input(loop):
 def test_update_renames_and_swaps_source(loop):
     m = make_manager(loop)
     ch = m.resolve("tone-440")
-    m.join(ch, Listener(None, "1"))
+    m.join(ch, make_listener("1"))
     old = ch.worker
     d = m.update("tone-440", name="Den", source={"kind": "tone", "freq": 990})
     assert d["name"] == "Den" and ch.hub.channel_name == "Den"
@@ -177,19 +173,14 @@ def test_update_renames_and_swaps_source(loop):
 
 def test_delete_closes_listeners_and_keeps_last_channel():
     async def go():
-        closed = []
-
-        class FakeWS:
-            async def close(self, code, message=b""):
-                closed.append(code)
-
         m = make_manager(asyncio.get_running_loop())
         ch = m.resolve("tone-660")
-        m.join(ch, Listener(FakeWS(), "1"))
+        listener = make_listener("1")
+        m.join(ch, listener)
         m.delete("tone-660")
         await asyncio.sleep(0)
         await asyncio.sleep(0)
-        assert closed == [4404]
+        assert closes(listener) == [(4404, b"Channel deleted")]
         assert "tone-660" not in m.channels and not ch.worker.running
         with pytest.raises(ValueError):
             m.delete("tone-440")
@@ -200,7 +191,7 @@ def test_unavailable_app_channel_never_starts(loop):
     m = make_manager(loop, app_capture=(False, "too old"))
     d = m.create("Spotify", {"kind": "app", "exe": "spotify.exe"})
     ch = m.channels[d["id"]]
-    m.join(ch, Listener(None, "1"))
+    m.join(ch, make_listener("1"))
     assert ch.worker is None
     assert m.status(ch) == "Unavailable: too old"
 
@@ -208,7 +199,7 @@ def test_unavailable_app_channel_never_starts(loop):
 def test_status_shows_worker_status_while_running(loop):
     m = make_manager(loop)
     ch = m.resolve("tone-440")
-    m.join(ch, Listener(None, "1"))
+    m.join(ch, make_listener("1"))
     assert m.status(ch) == "Fake running"
 
 
@@ -231,7 +222,7 @@ def messages(listener, kind):
 
 def test_join_sends_sync_and_role(loop):
     m = make_manager(loop)
-    a = Listener(None, "1")
+    a = make_listener("1")
     m.join(m.resolve(""), a)
     items = [json.loads(x) for x in drain(a) if isinstance(x, str)]
     assert {"type": "sync", "delay": 120} in items
@@ -241,7 +232,7 @@ def test_join_sends_sync_and_role(loop):
 def test_pair_roles_follow_joins_and_leaves(loop):
     m = make_manager(loop)
     ch = m.resolve("")
-    a, b, c = Listener(None, "1"), Listener(None, "2"), Listener(None, "3")
+    a, b, c = make_listener("1"), make_listener("2"), make_listener("3")
     m.join(ch, a)
     m.join(ch, b)
     assert (a.role, b.role) == ("left", "right")
@@ -258,7 +249,7 @@ def test_pair_roles_follow_joins_and_leaves(loop):
 def test_prefs_share_the_largest_delay_and_override_roles(loop):
     m = make_manager(loop)
     ch = m.resolve("")
-    a, b = Listener(None, "1"), Listener(None, "2")
+    a, b = make_listener("1"), make_listener("2")
     m.join(ch, a)
     m.join(ch, b)
     drain(a)
@@ -275,10 +266,10 @@ def test_prefs_share_the_largest_delay_and_override_roles(loop):
 def test_bad_prefs_are_ignored(loop):
     m = make_manager(loop)
     ch = m.resolve("")
-    a = Listener(None, "1")
+    a = make_listener("1")
     m.join(ch, a)
     m.update_prefs(ch, a, delay=10000, role="up")
     m.update_prefs(ch, a, delay=True, role=["left"])
     assert (a.delay_pref, a.role_pref, ch.delay) == (None, "auto", 120)
-    m.update_prefs(ch, Listener(None, "stranger"), delay=300)   # not on this channel: ignored
+    m.update_prefs(ch, make_listener("stranger"), delay=300)   # not on this channel: ignored
     assert ch.delay == 120
