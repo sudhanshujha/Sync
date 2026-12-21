@@ -31,6 +31,8 @@ from app.core.services import ServiceRegistry
 from app.services.audio.channels import DEFAULT_CHANNELS, TEST_CHANNELS, ChannelManager, ChannelStore
 from app.services.audio.service import AudioService
 from app.services.files.service import FilesService
+from app.services.requests.service import RequestsService
+from app.services.chat.service import ChatService
 from app.services.system.service import SystemService
 
 DEFAULT_PORT = 8765
@@ -136,7 +138,8 @@ async def run(args):
     pairing = Pairing(None if test else data_path("devices.json"))      # test mode forgets pairings on exit
     door = Door("open" if args.open_door else "ask", home=lambda request: pairing.device_for(request) is not None)
     services = ServiceRegistry([AudioService(manager, speaker, list_sources), SystemService(loop, registry),
-                                door, pairing, FilesService(pairing, args.share_dir)])
+                                door, pairing, FilesService(pairing, args.share_dir),
+                                 RequestsService(door, pairing), ChatService(door, pairing)])
     urls = [f"http://{ip}:{args.port}" for ip in lan_ips()]
     mdns = "" if getattr(args, "no_name_url", False) else local_name(socket.gethostname())   # phones don't answer .local
     name_url = f"http://{mdns}:{args.port}" if mdns else ""

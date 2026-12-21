@@ -132,7 +132,21 @@
   .people .who { flex: 1; min-width: 0; }
   .people .name { font-weight: 700; overflow-wrap: anywhere; }
   .people .meta { font-size: 13px; color: var(--muted); }
-  .people .acts { display: flex; gap: 6px; flex: none; }
+  .people a.find { font-size: 14px; font-weight: 600; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); color: var(--fg); text-decoration: none; }
+  .people li.now { background: rgba(var(--accent-rgb), .1); border-radius: 12px; padding: 10px; margin-bottom: 4px; }
+  .votes { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--surface-2); font-weight: 800; font-size: 15px; }
+  .chat-log { list-style: none; margin: 0 0 10px; padding: 0; max-height: 360px; overflow-y: auto; }
+  .chat-log li { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .chat-log li:first-child { border-top: 0; }
+  .chat-log .face { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); font-size: 17px; }
+  .chat-log .who { flex: 1; min-width: 0; }
+  .chat-log .name { font-size: 13px; font-weight: 700; color: var(--muted); }
+  .chat-log .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .chat-log .reacts { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .chat-log .empty { display: block; color: var(--muted); font-size: 14px; border: 0; }
+  .chat-form { display: flex; gap: 8px; }
+  .chat-form input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); font: inherit; }
+  .people .acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: none; max-width: 60%; }
   .tick { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--surface-2); color: var(--muted); }
   .tick.yes { background: rgba(var(--accent-rgb), .16); color: var(--accent); }
   .people li.new { animation: arrive .5s ease-out; }
@@ -188,6 +202,25 @@
     <ul class="people" id="lobby"></ul>
     <div class="door-sub"><span id="guestsTitle">In the party</span></div>
     <ul class="people" id="guests"></ul>
+  </div>
+
+  <h2>Song requests</h2>
+  <div class="card">
+    <p class="note" style="margin:0 0 6px">Guests ask for songs from their phones and vote. Most wanted is on top.
+      Tap <strong>Find</strong> to look it up, start it on this device, then tap <strong>Play now</strong> so guests see it.</p>
+    <ul class="people" id="requestList"></ul>
+  </div>
+
+  <h2>Party chat</h2>
+  <div class="card">
+    <p class="note" style="margin:0 0 8px">Everyone in the party can chat from the listening page. Messages stay on this
+      device, in memory only, and are gone when you stop Wavelength.</p>
+    <ul class="chat-log" id="chatLog"></ul>
+    <form class="chat-form" id="chatForm">
+      <input id="chatText" maxlength="300" autocomplete="off" placeholder="Say something to everyone" aria-label="Message to the party">
+      <button type="submit" class="primary">Send</button>
+      <button type="button" class="danger" id="chatClear">Clear</button>
+    </form>
   </div>
 
   <h2>Speakers</h2>
@@ -483,10 +516,89 @@
     if (state) renderChannels();      // app labels may have changed
   }
 
+  function renderRequests(d) {
+    var list = $('requestList');
+    if (!list || !d) return;
+    clear(list);
+    function row(r, now) {
+      var li = node('li', now ? 'now' : '');
+      li.appendChild(node('span', 'votes', now ? '▶' : '▲' + r.votes));
+      var who = node('div', 'who');
+      who.appendChild(node('div', 'name', r.text));
+      who.appendChild(node('div', 'meta', (now ? 'Now playing · ' : '') + r.emoji + ' ' + r.by + ' · ' +
+        (r.votes === 1 ? '1 vote' : r.votes + ' votes')));
+      li.appendChild(who);
+      var acts = node('div', 'acts');
+      var find = node('a', 'find', 'Find');
+      find.href = r.link; find.target = '_blank'; find.rel = 'noopener noreferrer';
+      acts.appendChild(find);
+      (now ? [{ label: 'Done', path: 'done' }]
+           : [{ label: 'Play now', cls: 'primary', path: 'play' }, { label: 'Remove', cls: 'danger', path: 'remove' }]
+      ).forEach(function (b) {
+        var btn = node('button', b.cls || '', b.label);
+        btn.type = 'button';
+        btn.addEventListener('click', function () {
+          btn.disabled = true;
+          api('POST', '/api/requests/' + r.id + '/' + b.path, {}).then(renderRequests, fail);
+        });
+        acts.appendChild(btn);
+      });
+      li.appendChild(acts);
+      return li;
+    }
+    if (d.playing) list.appendChild(row(d.playing, true));
+    d.waiting.forEach(function (r) { list.appendChild(row(r, false)); });
+    if (!d.playing && !d.waiting.length) list.appendChild(node('li', 'empty', 'No requests yet. Guests ask from the listening page.'));
+  }
+
+  function renderChat(d) {
+    var log = $('chatLog');
+    if (!log || !d) return;
+    var key = JSON.stringify(d.messages.map(function (m) { return [m.id, m.reactions]; }));
+    if (key === renderChat.key) return;
+    renderChat.key = key;
+    var atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    clear(log);
+    if (!d.messages.length) log.appendChild(node('li', 'empty', 'No messages yet.'));
+    d.messages.forEach(function (m) {
+      var li = node('li');
+      li.appendChild(node('span', 'face', m.emoji));
+      var who = node('div', 'who');
+      who.appendChild(node('div', 'name', (m.host ? 'You (host)' : m.by) + ' · ' +
+        new Date(m.at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
+      who.appendChild(node('div', 'text', m.text));
+      if (m.reactions.length) who.appendChild(node('div', 'reacts', m.reactions.map(function (r) { return r.emoji + ' ' + r.count; }).join('  ')));
+      li.appendChild(who);
+      var del = node('button', 'danger', 'Remove');
+      del.type = 'button';
+      del.addEventListener('click', function () {
+        del.disabled = true;
+        api('POST', '/api/chat/' + m.id + '/delete', {}).then(renderChat, fail);
+      });
+      li.appendChild(del);
+      log.appendChild(li);
+    });
+    if (atBottom) log.scrollTop = log.scrollHeight;
+  }
+  function refreshChat() { return api('GET', '/api/chat').then(renderChat, function () {}); }
+  $('chatForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var text = $('chatText').value.trim();
+    if (!text) return;
+    api('POST', '/api/chat', { text: text }).then(function (d) {
+      $('chatText').value = ''; renderChat(d); $('chatLog').scrollTop = $('chatLog').scrollHeight;
+    }, fail);
+  });
+  $('chatClear').addEventListener('click', function () {
+    api('POST', '/api/chat/clear', {}).then(renderChat, fail);
+  });
+
   function refresh() {
     return api('GET', '/api/state').then(function (s) {
       state = s;
       renderState();
+      renderRequests(s.requests);
+      refreshChat();
       if (lostShown) { lostShown = false; showError(''); }
     }, function (e) {
       lostShown = true;
