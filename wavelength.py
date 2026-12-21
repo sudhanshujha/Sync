@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Wavelength: stream this PC's sound to any browser on the same network.
 
-Run it, then open http://<this-pc-ip>:8765 on a phone, tablet, Mac or PC and tap "Listen".
+Run it, then open http://<this-pc-name>.local:8765 (or http://<this-pc-ip>:8765) on a phone, tablet, Mac or PC and tap "Listen".
 Set up channels at http://localhost:8765/control on this PC.
 """
 
@@ -21,7 +21,7 @@ from aiohttp import web
 
 from app import __version__
 from app.channels import DEFAULT_CHANNELS, TEST_CHANNELS, ChannelManager, ChannelStore
-from app.server import create_app
+from app.server import create_app, local_name
 from app.sources import make_source_factory, tone_presets
 
 DEFAULT_PORT = 8765
@@ -64,18 +64,22 @@ def lan_ips():
     return seen or ["127.0.0.1"]
 
 
-def print_banner(port, test_tone, urls):
+def print_banner(port, test_tone, urls, name_url=""):
     print()
     print(f"  Wavelength {__version__} is running" +("  (TEST TONE)" if test_tone else ""))
     print()
     print("  On your phone, tablet or other computer (same Wi-Fi), open:")
+    if name_url:
+        print(f"      {name_url}")
+        print()
+        print("  If that doesn't open (some Android phones), use:")
     for i, url in enumerate(urls):
         print(f"      {url}" + ("   <- main" if i == 0 and len(urls) > 1 else ""))
     print()
     try:
         import qrcode
         qr = qrcode.QRCode(border=2)
-        qr.add_data(urls[0])
+        qr.add_data(urls[0])            # the number address: every phone can open it
         qr.make(fit=True)
         print("  Or scan this with the phone's camera:")
         qr.print_ascii(invert=True)
@@ -110,10 +114,13 @@ async def run(args):
     manager = ChannelManager(loop, socket.gethostname(), store, make_source_factory(test),
                              test_mode=test, app_capture=app_capture)
     urls = [f"http://{ip}:{args.port}" for ip in lan_ips()]
+    mdns = local_name(socket.gethostname())
+    name_url = f"http://{mdns}:{args.port}" if mdns else ""
 
     pc = socket.gethostname().lower()
     hosts = {pc, pc.split(".")[0], pc.split(".")[0] + ".local"}    # http://my-pc:8765 and http://my-pc.local:8765
-    runner = web.AppRunner(create_app(manager, speaker, list_sources, urls, hosts), access_log=None)
+    shown = ([name_url] if name_url else []) + urls                 # the control page lists the name first
+    runner = web.AppRunner(create_app(manager, speaker, list_sources, shown, hosts), access_log=None)
     await runner.setup()
     try:
         await web.TCPSite(runner, "0.0.0.0", args.port).start()
@@ -123,7 +130,7 @@ async def run(args):
         await runner.cleanup()
         return 1
 
-    print_banner(args.port, test, urls)
+    print_banner(args.port, test, urls, name_url)
     try:
         while True:                     # sleep in a loop so Ctrl+C works on Windows
             await asyncio.sleep(1)

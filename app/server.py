@@ -6,6 +6,7 @@ import ipaddress
 import json
 import logging
 import os
+import re
 import sys
 from urllib.parse import urlsplit
 
@@ -46,6 +47,17 @@ def host_name(host) -> str:
         return urlsplit("//" + (host or "")).hostname or ""
     except ValueError:
         return ""
+
+
+def local_name(hostname) -> str:
+    """The name other devices can reach this PC by over mDNS, e.g. "BHOOMI-LAPTOP" -> "bhoomi-laptop.local".
+
+    Empty if the PC's name can't be used in an address (spaces, accents and so on).
+    """
+    label = (hostname or "").split(".")[0].lower()
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label):
+        return ""
+    return label + ".local"
 
 
 def allowed_hosts(listen_urls=(), extra=()):
