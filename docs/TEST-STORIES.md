@@ -32,6 +32,7 @@ Every way sound can move between your devices today, and how to check each one.
 | 25 | Back up a phone to the home drive and free up space | Home drive page → **Back up photos & videos** | New, test it |
 | 26 | Guests ask for songs and vote; the host plays the most wanted | Listening page → **Song requests**; control page → **Song requests** | New, test it |
 | 27 | Everyone in the party chats and reacts; the host can remove messages or clear the chat | Listening page → **Party chat**; control page → **Party chat** | New, test it |
+| 28 | A laptop joins by typing the 6-digit code from the host's screen | Laptop browser → host address → **Join code** | New, test it |
 
 ## How to run the new ones
 
@@ -101,6 +102,12 @@ seconds it should show on the other phone and on the Mac's control page, with th
 second phone tap **☺ +**, then 🔥: the count shows on both phones and on the Mac. A phone that hasn't been let in
 should not see the chat at all. On the Mac, tap **Remove** on one message, then **Clear**: both phones empty out.
 Stop and restart Wavelength: the chat is gone.
+
+**Story 28:** with the door on **Guests knock**, the Mac's control page shows **On a laptop?** with an address and a
+6-digit code. On another laptop on the same Wi-Fi, open that address, type a name and the code, and press **Join**:
+it should start playing at once, with no knocking, and show under **In the party** on the Mac as "came in with the
+code". A wrong code should say it doesn't match; after 5 wrong tries that laptop has to knock instead. **New code**
+on the Mac replaces the code at once, and it changes on its own every 5 minutes.
 
 ## What to note for each
 

@@ -150,10 +150,12 @@
   #door h1 { margin: 26px 0 6px; }
   #door .lead { margin: 0 0 18px; color: var(--muted); }
   .door-field { display: block; margin-top: 14px; font-size: 13px; font-weight: 600; color: var(--muted); }
-  #knockName {
+  #knockName, #joinCode {
     display: block; width: 100%; margin-top: 6px; padding: 13px 14px; border-radius: 14px; border: 1px solid var(--line);
     background: var(--surface-2); font-size: 17px; font-weight: 600;
   }
+  #joinCode { font: 700 22px/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .14em; }
+  .door-field .opt { font-weight: 400; }
   .emojis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 8px; }
   .emojis button {
     aspect-ratio: 1; border-radius: 14px; border: 2px solid transparent; background: var(--surface-2);
@@ -293,6 +295,8 @@
       <input id="knockName" type="text" maxlength="24" autocomplete="nickname" placeholder="e.g. Riya">
       <span class="door-field" id="emojiLabel">Pick an emoji</span>
       <div class="emojis" id="emojis" role="radiogroup" aria-labelledby="emojiLabel"></div>
+      <label class="door-field" for="joinCode">Join code <span class="opt">(on the host’s screen; skip it to knock)</span></label>
+      <input id="joinCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123 456">
       <button class="door-btn" id="knockBtn" type="button">Knock</button>
       <p class="door-msg" id="doorMsg"></p>
     </div>
@@ -1493,7 +1497,7 @@
   var door = {
     el: { form: $('doorForm'), wait: $('doorWait'), lead: $('doorLead'), name: $('knockName'),
           emojis: $('emojis'), btn: $('knockBtn'), msg: $('doorMsg'), waitEmoji: $('waitEmoji'),
-          waitTitle: $('waitTitle'), waitText: $('waitText'), chip: $('heardChip'), again: $('knockAgain') },
+          waitTitle: $('waitTitle'), waitText: $('waitText'), chip: $('heardChip'), again: $('knockAgain'), code: $('joinCode') },
     emoji: String(load('emoji', '') || ''), code: null, ctx: null, toneTimer: null, pollTimer: null, open: false,
     knockedAt: 0
   };
@@ -1551,7 +1555,7 @@
     door.el.lead.textContent = lead;
     door.el.msg.textContent = msg || '';
     door.el.btn.disabled = false;
-    door.el.btn.textContent = 'Knock';
+    door.el.btn.textContent = joinCodeTyped() ? 'Join' : 'Knock';
   }
 
   function showWaiting(visitor) {
@@ -1607,8 +1611,11 @@
     }, function () { return true; });     // can't tell: let the socket decide
   }
 
+  function joinCodeTyped() { return door.el.code.value.replace(/[\s-]/g, ''); }
+
   function knock() {
-    var name = door.el.name.value.trim();
+    var name = door.el.name.value.trim(), joinCode = joinCodeTyped();
+    if (joinCode && !/^\d{6}$/.test(joinCode)) { door.el.msg.textContent = 'The join code is 6 numbers. Or clear it to knock.'; door.el.code.focus(); return; }
     if (!name) { door.el.msg.textContent = 'Type your name so the host knows who’s knocking.'; door.el.name.focus(); return; }
     save('name', name); save('emoji', door.emoji);
     // Make the AudioContext inside the tap: phones only allow sound that a tap started.
@@ -1616,12 +1623,16 @@
     var AC = window.AudioContext || window.webkitAudioContext;
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; door.ctx = AC ? new AC() : null; }
     catch (e) { door.ctx = null; }
-    door.el.btn.disabled = true; door.el.btn.textContent = 'Knocking…'; door.el.msg.textContent = '';
+    door.el.btn.disabled = true; door.el.btn.textContent = joinCode ? 'Joining…' : 'Knocking…'; door.el.msg.textContent = '';
+    var body = { name: name, emoji: door.emoji };
+    if (joinCode) body.code = joinCode;
     fetch('/api/knock', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ name: name, emoji: door.emoji }) })
+                          body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (body) { return { ok: r.ok, body: body }; }); })
       .then(function (res) {
         if (!res.ok) { stopKnockTones(); showDoorForm(door.el.lead.textContent, res.body.error || 'Couldn’t knock. Try again.'); return; }
+        door.el.code.value = '';
+        if (res.body.status === 'admitted') { document.body.classList.add('in-party'); document.dispatchEvent(new Event('wavelength:in')); enterParty(); return; }
         door.code = res.body.code;
         door.knockedAt = Date.now();
         showWaiting(res.body);
@@ -1631,6 +1642,8 @@
   }
 
   door.el.btn.addEventListener('click', knock);
+  door.el.code.addEventListener('input', function () { if (!door.el.btn.disabled) door.el.btn.textContent = joinCodeTyped() ? 'Join' : 'Knock'; });
+  door.el.code.addEventListener('keydown', function (e) { if (e.key === 'Enter') knock(); });
   door.el.name.addEventListener('keydown', function (e) { if (e.key === 'Enter') knock(); });
   door.el.again.addEventListener('click', function () {
     var AC = window.AudioContext || window.webkitAudioContext;

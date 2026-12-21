@@ -8,7 +8,8 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 from app.core import door as door_mod
-from app.core.door import CLOSE_REMOVED, CODE_LENGTH, COOKIE, SYMBOLS, Door, clean_name, device_label
+from app.core.door import (CLOSE_REMOVED, CODE_LENGTH, COOKIE, JOIN_CODE_S, JOIN_GRACE_S, MAX_WRONG_ALL,
+                           MAX_WRONG_EACH, SYMBOLS, Door, clean_code, clean_name, device_label)
 from helpers import make_app
 
 IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1"
@@ -220,3 +221,82 @@ def test_guests_cant_run_the_door(guests):
             await client.close()
             manager.stop_all()
     asyncio.run(go())
+
+
+# ---- the join code: a laptop types it at the door and comes straight in
+def test_join_code_lets_in_at_once():
+    clock = Clock()
+    door = Door("ask", now=clock)
+    code, left = door.join_code()
+    assert len(code) == 6 and code.isdigit() and left == JOIN_CODE_S
+    assert clean_code(" 482-913 ") == "482913" and clean_code("48291") == "" and clean_code("abcdef") == ""
+    v, _ = door.knock(None, "Kabir", "🎹", "Windows NT", "10.0.0.5", code[:3] + " " + code[3:])
+    assert v.status == "admitted" and v.public()["byCode"]
+    assert door.lobby()["guests"][0]["name"] == "Kabir" and not door.lobby()["waiting"]
+    v2, _ = door.knock(None, "Meera", "🌙", "", "10.0.0.6")                 # no code: knocks as before
+    assert v2.status == "waiting" and not v2.by_code
+    with pytest.raises(ValueError):
+        door.knock(None, "Arjun", "🎤", "", "10.0.0.7", "12345")
+    door.set_mode("locked")
+    with pytest.raises(PermissionError, match="locked"):
+        door.knock(None, "Arjun", "🎤", "", "10.0.0.7", code)
+
+
+def test_join_code_changes_and_the_old_one_has_a_grace_minute():
+    clock = Clock()
+    door = Door("ask", now=clock)
+    old, _ = door.join_code()
+    clock.t += JOIN_CODE_S
+    new, left = door.join_code()
+    assert new != old and left == JOIN_CODE_S
+    assert door.check_join_code(old, "10.0.0.5")                           # mid-typing when it changed
+    clock.t += JOIN_GRACE_S
+    assert not door.check_join_code(old, "10.0.0.5")
+    assert door.check_join_code(new, "10.0.0.5")
+    door.new_join_code()                                                    # the host's New code button
+    assert not door.check_join_code(new, "10.0.0.6")
+
+
+def test_join_code_cant_be_guessed():
+    door = Door("ask", now=Clock())
+    code, _ = door.join_code()
+    wrong = f"{(int(code) + 1) % 10 ** 6:06d}"
+    for _ in range(MAX_WRONG_EACH):
+        with pytest.raises(PermissionError, match="doesn't match"):
+            door.knock(None, "X", "🎧", "", "10.0.0.9", wrong)
+    with pytest.raises(PermissionError, match="Too many wrong"):               # this address is out, even with the
+        door.knock(None, "X", "🎧", "", "10.0.0.9", code)                      # right code
+    assert door.check_join_code(code, "10.0.0.8")                           # others aren't
+    for i in range(MAX_WRONG_ALL):                                          # many addresses guessing: a new code
+        door.check_join_code(wrong if wrong != door.join_code()[0] else "000000", f"10.0.1.{i}")
+    assert door.join_code()[0] != code
+
+
+def test_join_code_through_the_gateway(guests):
+    with mock.patch("app.core.http.is_local", as_guest):          # host-only routes check too
+        asyncio.run(_join_code_through_the_gateway())
+
+
+async def _join_code_through_the_gateway():
+    client, manager, door = await start()
+    g = guest_session(client)
+    try:
+        lobby = await (await client.get("/api/lobby")).json()
+        code = lobby["joinCode"]
+        assert len(code) == 6 and lobby["joinCodeLeft"] > 0
+        r = await g.get(client.make_url("/api/lobby"))
+        assert r.status == 403                                          # guests can't read the code
+        r = await g.post(client.make_url("/api/knock"), json={"name": "Kabir", "emoji": "🎹", "code": "000000"
+                         if code != "000000" else "111111"})
+        assert r.status == 403 and "doesn't match" in (await r.json())["error"]
+        r = await g.post(client.make_url("/api/knock"), json={"name": "Kabir", "emoji": "🎹", "code": code})
+        assert r.status == 200 and (await r.json())["status"] == "admitted"
+        assert await ws_status(g, client.make_url("/ws?channel=tone-440")) == 101
+        r = await g.post(client.make_url("/api/join-code/new"), json={})
+        assert r.status == 403                                          # only the host makes a new one
+        r = await client.post("/api/join-code/new", json={})
+        assert (await r.json())["joinCode"] != code
+    finally:
+        await g.close()
+        await client.close()
+        manager.stop_all()
