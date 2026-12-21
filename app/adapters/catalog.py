@@ -35,6 +35,22 @@ def _speakers():
 
 
 MAC = {"darwin"}
+ANDROID = {"android"}
+
+
+def current_platform() -> str:
+    """sys.platform, except "android" inside the Android app (Python before 3.13 says "linux" there)."""
+    return "android" if hasattr(sys, "getandroidapilevel") else sys.platform
+
+
+def _android_audio(**_):
+    from .android.system_audio import AndroidSystemAudioSource
+    return AndroidSystemAudioSource()
+
+
+def _probe_android_audio():
+    from .android.system_audio import probe
+    return probe()
 
 
 def _mac_audio(**_):
@@ -52,7 +68,8 @@ def _probe_mac_audio():
     return probe()
 
 
-def build_registry(test_mode=False, platform=sys.platform) -> AdapterRegistry:
+def build_registry(test_mode=False, platform=None) -> AdapterRegistry:
+    platform = platform or current_platform()
     reg = AdapterRegistry(platform)
 
     # ---- audio sources, named by the channel source kinds they serve
@@ -64,7 +81,10 @@ def build_registry(test_mode=False, platform=sys.platform) -> AdapterRegistry:
         reg.register_unavailable("output", "audio", "speakers", "not available in test-tone mode",
                                  label="This PC's speakers")
     else:
-        if platform in MAC:
+        if platform in ANDROID:
+            reg.register("source", "audio", "everything", _android_audio, label="Everything this phone plays",
+                         platforms=ANDROID, probe=_probe_android_audio)
+        elif platform in MAC:
             reg.register("source", "audio", "everything", _mac_audio, label="Everything this Mac plays",
                          platforms=MAC, probe=_probe_mac_audio)
             reg.register("output", "audio", "speakers", _mac_speakers, label="This Mac's speakers",
@@ -73,12 +93,16 @@ def build_registry(test_mode=False, platform=sys.platform) -> AdapterRegistry:
             reg.register("source", "audio", "everything", _wasapi, label="Everything this PC plays", platforms=WIN)
         reg.register("source", "audio", "app", _app_loopback, label="Per-app sound", platforms=WIN,
                      probe=_probe_app_loopback if platform in WIN else None)
-        if platform not in MAC:
+        if platform not in MAC and platform not in ANDROID:
             reg.register("output", "audio", "speakers", _speakers, label="This PC's speakers", platforms=WIN)
 
-    # ---- info
-    reg.register("source", "info", "system", SystemInfoSource, label="This device's hardware",
-                 probe=probe_system_info)
+    # ---- info (Android doesn't let apps read the CPU's stats)
+    if platform in ANDROID:
+        reg.register_unavailable("source", "info", "system", "Android doesn't let apps read this phone's hardware stats",
+                                 label="This device's hardware")
+    else:
+        reg.register("source", "info", "system", SystemInfoSource, label="This device's hardware",
+                     probe=probe_system_info)
     return reg
 
 

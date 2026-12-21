@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#0f1a14" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#eef3f0" media="(prefers-color-scheme: light)">
-<title>Photos &amp; files · Wavelength</title>
+<title>Home drive · Wavelength</title>
 <style>
   :root {
     --bg: #0b0b0f; --bg-top: #143322; --surface: #181818; --surface-2: #242424;
@@ -81,6 +81,20 @@
   .viewer .top a, .viewer .top button { color: #fff; background: rgba(255,255,255,.14); border: 0; border-radius: 999px; padding: 8px 14px; font-weight: 700; font-size: 14px; text-decoration: none; cursor: pointer; }
   .viewer .body { flex: 1; min-height: 0; display: grid; place-items: center; padding: 0 0 max(12px, env(safe-area-inset-bottom)); }
   .viewer img, .viewer video { max-width: 100%; max-height: 100%; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stat b { display: block; font-size: 20px; letter-spacing: -0.02em; }
+  .stat span { font-size: 13px; color: var(--muted); }
+  .progress { margin-top: 14px; }
+  .progress .bar { height: 8px; }
+  .receipt { margin-top: 14px; padding: 14px; border-radius: 14px; background: rgba(var(--accent-rgb), .12); }
+  .receipt h3 { margin: 0 0 6px; font-size: 16px; }
+  .receipt p, .receipt ol { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
+  .receipt ol { padding-left: 20px; }
+  .receipt.bad { background: rgba(255, 90, 95, .12); }
+  .linkish { background: none; border: 0; padding: 0; color: var(--accent); font-weight: 700; cursor: pointer; }
+  .month { grid-column: 1 / -1; margin: 14px 0 4px; font-weight: 800; font-size: 15px; }
+  .month:first-child { margin-top: 0; }
+  .more { margin-top: 14px; }
   footer { margin-top: 18px; font-size: 13px; color: var(--muted); text-align: center; }
   footer a { color: var(--muted); }
 </style>
@@ -94,8 +108,8 @@
 
   <section id="pairView" hidden>
     <h1>Pair this device</h1>
-    <p class="lead">Paired devices can send and browse photos, videos and files on the host.
-      You only do this once.</p>
+    <p class="lead">Paired devices can back up photos and videos to the host's home drive, free up space,
+      and browse everything on it. You only do this once.</p>
     <div class="card">
       <form id="pairForm">
         <label class="field" for="code">Code shown on the host's control page</label>
@@ -109,15 +123,30 @@
   </section>
 
   <section id="filesView" hidden>
-    <h1>Photos &amp; files</h1>
-    <p class="lead" id="lead">Everything in the shared folder on the host.</p>
+    <h1>Home drive</h1>
+    <p class="lead" id="lead">Back up this phone's photos and videos to the host, then free up space.</p>
+    <div class="card">
+      <div class="stats">
+        <div class="stat"><b id="statMine">–</b><span id="statMineLabel">from this device</span></div>
+        <div class="stat"><b id="statFree">–</b><span>free on the host</span></div>
+      </div>
+    </div>
     <div class="card">
       <div class="send">
-        <label class="btn" for="pickMedia">＋ Send photos &amp; videos</label>
-        <label class="btn quiet" for="pickFiles">Files</label>
-        <input type="file" id="pickMedia" accept="image/*,video/*" multiple>
+        <label class="btn" for="pickBackup">＋ Back up photos &amp; videos</label>
+        <label class="btn quiet" for="pickFiles">Send files</label>
+        <input type="file" id="pickBackup" accept="image/*,video/*" multiple>
         <input type="file" id="pickFiles" multiple>
       </div>
+      <p class="msg" id="backupHint">Pick as many as you like, even your whole camera roll. Anything already on the
+        drive is skipped, so you can pick everything again next time.</p>
+      <div class="progress" id="progress" hidden>
+        <p class="msg" id="progressText" style="margin:0 0 6px"></p>
+        <div class="bar"><span id="progressFill"></span></div>
+        <p class="msg" id="progressNote">Keep this page open until it's done. If the screen locks, the backup stops:
+          open this page and pick the same photos again, and only what's missing is sent.</p>
+      </div>
+      <div class="receipt" id="receipt" hidden></div>
       <ul class="uploads" id="uploads"></ul>
       <p class="msg" id="sendMsg" hidden></p>
     </div>
@@ -129,6 +158,7 @@
     </div>
     <div class="grid" id="grid"></div>
     <p class="empty" id="empty" hidden></p>
+    <button type="button" class="btn quiet more" id="more" hidden>Show more</button>
   </section>
 
   <footer><a href="/">← Back to listening</a></footer>
@@ -157,7 +187,13 @@
   function size(b) {
     return b < 1e6 ? Math.max(1, Math.round(b / 1e3)) + ' KB' : b < 1e9 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e9).toFixed(2) + ' GB';
   }
-  function rawUrl(item) { return '/files/raw/' + item.path.split('/').map(encodeURIComponent).join('/'); }
+  function enc(path) { return path.split('/').map(encodeURIComponent).join('/'); }
+  function rawUrl(item) { return '/files/raw/' + enc(item.path); }
+  function thumbUrl(item) { return '/files/thumb/' + enc(item.path); }
+  function count(n, one, many) { return n.toLocaleString() + ' ' + (n === 1 ? one : many); }
+  var IS_IPHONE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  var IS_ANDROID = /Android/.test(navigator.userAgent);
+  var PAGE = 300;
   function json(method, path, body) {
     var init = { method: method, cache: 'no-store', headers: {} };
     if (body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
@@ -171,7 +207,7 @@
     });
   }
 
-  var me = null, items = [], filter = 'all', current = null;
+  var me = null, items = [], total = 0, filter = 'all', current = null;
 
   function guessName() {
     var ua = navigator.userAgent;
@@ -220,10 +256,23 @@
     $('who').textContent = me.host ? 'On the host' : (me.device ? me.device.name : '');
     load();
   }
-  function load() {
-    return json('GET', '/api/files').then(function (d) {
-      items = d.items;
-      $('lead').textContent = 'Everything in “' + d.folder + '” on the host. Tap to view, play or save.';
+  function summary() {
+    return json('GET', '/api/drive/summary').then(function (d) {
+      var mine = d.mine || d.all;
+      $('statMine').textContent = mine.bytes ? size(mine.bytes) : 'Nothing yet';
+      $('statMineLabel').textContent = (d.mine ? 'from this device · ' : 'on the drive · ') +
+        count(mine.photos, 'photo', 'photos') + ', ' + count(mine.videos, 'video', 'videos');
+      $('statFree').textContent = size(d.free);
+    }, function () {});
+  }
+  function load(more) {
+    summary();
+    var offset = more ? items.length : 0;
+    return json('GET', '/api/files?offset=' + offset + '&limit=' + PAGE).then(function (d) {
+      items = more ? items.concat(d.items) : d.items;
+      total = d.total;
+      $('lead').textContent = me.host ? 'Everything in “' + d.folder + '” on this computer. Tap to view, play or save.'
+        : 'Back up this device’s photos and videos to the host, then free up space. Tap anything to view, play or save.';
       render();
     }, function (e) {
       if (/Pair this device/.test(e.message)) { me = { paired: false }; showPair(); return; }   // unpaired by the host
@@ -231,18 +280,27 @@
       $('empty').textContent = e.message;
     });
   }
+  function monthOf(item) {
+    return new Date(item.modified * 1000).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  }
   function render() {
     var grid = $('grid');
     grid.textContent = '';
     var shown = items.filter(function (i) { return filter === 'all' || i.kind === filter; });
+    var lastMonth = null;
     shown.forEach(function (item) {
+      var month = monthOf(item);
+      if (month !== lastMonth) { grid.appendChild(el('div', 'month', month)); lastMonth = month; }
       var tile = el('button', 'tile' + (item.kind === 'video' ? ' video' : ''));
       tile.type = 'button';
       tile.setAttribute('aria-label', item.name);
       if (item.kind === 'image') {
         var img = el('img');
-        img.loading = 'lazy'; img.decoding = 'async'; img.alt = ''; img.src = rawUrl(item);
-        img.onerror = function () { tile.textContent = ''; tile.appendChild(el('span', 'doc', item.name)); };
+        img.loading = 'lazy'; img.decoding = 'async'; img.alt = ''; img.src = thumbUrl(item);   // small, not the full photo
+        img.onerror = function () {
+          if (img.src.indexOf('/files/thumb/') >= 0) { img.src = rawUrl(item); return; }          // no thumbnail: full image
+          tile.textContent = ''; tile.appendChild(el('span', 'doc', item.name));
+        };
         tile.appendChild(img);
       } else if (item.kind === 'video') {
         var v = el('video');
@@ -256,9 +314,13 @@
       tile.addEventListener('click', function () { open(item); });
       grid.appendChild(tile);
     });
+    $('more').hidden = items.length >= total;
+    $('more').textContent = 'Show more (' + (total - items.length).toLocaleString() + ' left)';
     $('empty').hidden = !!shown.length;
-    $('empty').textContent = items.length ? 'Nothing of this kind yet.' : 'Nothing shared yet. Send something from this device, or put files in the shared folder on the host.';
+    $('empty').textContent = items.length ? 'Nothing of this kind yet.' : (me.host ? 'The drive is empty. Paired phones can back up here, or put files in the shared folder.'
+                                                  : 'Nothing on the drive yet. Tap Back up photos & videos to start.');
   }
+  $('more').addEventListener('click', function () { load(true); });
   Array.prototype.forEach.call(document.querySelectorAll('.chips button'), function (b) {
     b.addEventListener('click', function () {
       filter = b.getAttribute('data-kind');
@@ -344,7 +406,100 @@
     }
     next(0);
   }
-  $('pickMedia').addEventListener('change', function () { send(this.files); this.value = ''; });
+  // ---- backing up: check what's already there, send the rest one at a time, then say what's safe to delete
+  var backingUp = false;
+  function backup(files) {
+    var list = Array.prototype.slice.call(files);
+    if (!list.length || backingUp) return;
+    backingUp = true;
+    $('receipt').hidden = true;
+    $('progress').hidden = false;
+    $('progressFill').style.width = '0';
+    $('progressText').textContent = 'Checking what’s already on the drive…';
+    var checks = [];
+    for (var i = 0; i < list.length; i += 5000) checks.push(list.slice(i, i + 5000));
+    var have = [];
+    checks.reduce(function (p, part) {
+      return p.then(function () {
+        return json('POST', '/api/drive/check', { files: part.map(function (f) { return { name: f.name, size: f.size }; }) })
+          .then(function (d) { have = have.concat(d.have); });
+      });
+    }, Promise.resolve()).then(function () {
+      var todo = [], already = [];
+      list.forEach(function (f, i) { (have[i] ? already : todo).push(f); });
+      upload(todo, already);
+    }, function (e) { finish([], [], list, e.message); });
+  }
+  function upload(todo, already) {
+    var totalBytes = todo.reduce(function (a, f) { return a + f.size; }, 0) || 1;
+    var doneBytes = 0, ok = [], failed = [];
+    function next(i) {
+      if (i >= todo.length) { finish(ok, already, failed); return; }
+      var f = todo[i];
+      $('progressText').textContent = 'Backing up ' + (i + 1) + ' of ' + todo.length +
+        (already.length ? ' (' + already.length + ' already there)' : '') + ' · ' + size(totalBytes - doneBytes) + ' to go';
+      var form = new FormData();
+      form.append('file', f, f.name);
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/drive/backup?modified=' + (f.lastModified || ''));
+      xhr.upload.onprogress = function (e) {
+        if (e.lengthComputable) $('progressFill').style.width = Math.min(100, (doneBytes + e.loaded * f.size / e.total) / totalBytes * 100).toFixed(1) + '%';
+      };
+      xhr.onload = function () {
+        if (xhr.status === 201 || xhr.status === 200) ok.push(f);
+        else {
+          var err = '';
+          try { err = JSON.parse(xhr.responseText).error; } catch (e) { err = xhr.responseText; }
+          failed.push({ file: f, error: err || 'failed' });
+          if (xhr.status === 507 || xhr.status === 403) { finish(ok, already, failed.concat(todo.slice(i + 1).map(function (g) { return { file: g, error: err }; }))); return; }
+        }
+        doneBytes += f.size;
+        next(i + 1);
+      };
+      xhr.onerror = function () { failed.push({ file: f, error: 'lost the connection' }); doneBytes += f.size; next(i + 1); };
+      xhr.send(form);
+    }
+    if (!todo.length) $('progressFill').style.width = '100%';
+    next(0);
+  }
+  function finish(ok, already, failed, error) {
+    backingUp = false;
+    $('progress').hidden = true;
+    var safe = ok.concat(already);
+    var bytes = safe.reduce(function (a, f) { return a + f.size; }, 0);
+    var r = $('receipt');
+    r.textContent = '';
+    r.className = 'receipt' + (safe.length ? '' : ' bad');
+    if (error) {
+      r.appendChild(el('h3', '', 'The backup didn’t start'));
+      r.appendChild(el('p', '', error));
+    } else if (safe.length) {
+      r.appendChild(el('h3', '', '✓ ' + count(safe.length, 'item is', 'items are') + ' safely on the home drive'));
+      r.appendChild(el('p', '', (already.length ? count(ok.length, 'was', 'were') + ' sent now and ' + already.length + ' were already there. ' : '') +
+        'Every byte was checked on the host. You can delete ' + (safe.length === 1 ? 'it' : 'them') + ' from this device to free up ' + size(bytes) + '.'));
+      var how = el('ol');
+      var steps = IS_IPHONE ? ['Open Photos and tap Select.', 'Tap the photos and videos you backed up, then the bin.',
+                               'Albums → Recently Deleted → Delete All. Until then, the space isn’t freed for 30 days.']
+                : IS_ANDROID ? ['Open Gallery or Photos and long-press to select.', 'Select the ones you backed up and tap Delete.',
+                                'Empty the Bin or Trash, or the space isn’t freed for 30–60 days.']
+                : ['Delete them from this device as you normally would, then empty the Trash.'];
+      steps.forEach(function (t) { how.appendChild(el('li', '', t)); });
+      r.appendChild(how);
+      r.appendChild(el('p', '', 'Wavelength never deletes anything from this device itself.'));
+    }
+    if (failed.length) {
+      var p = el('p', '', '✗ ' + count(failed.length, 'item wasn’t', 'items weren’t') + ' backed up: ' + failed[0].error + '. ');
+      var again = el('button', 'linkish', 'Try ' + (failed.length === 1 ? 'it' : 'them') + ' again');
+      again.type = 'button';
+      again.addEventListener('click', function () { backup(failed.map(function (x) { return x.file; })); });
+      p.appendChild(again);
+      if (safe.length) p.appendChild(el('span', '', ' Don’t delete these from this device yet.'));
+      r.appendChild(p);
+    }
+    r.hidden = false;
+    load();
+  }
+  $('pickBackup').addEventListener('change', function () { backup(this.files); this.value = ''; });
   $('pickFiles').addEventListener('change', function () { send(this.files); this.value = ''; });
 
   start();

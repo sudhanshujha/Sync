@@ -36,6 +36,9 @@
   .card { background: var(--card); border-radius: 16px; padding: 18px; box-shadow: 0 1px 0 var(--line) inset, 0 16px 32px -24px rgba(0,0,0,.6); }
   .note { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
   .warn { margin: 12px 0 0; padding: 10px 14px; border-radius: 12px; background: var(--warn-bg); color: var(--warn-fg); font-size: 14px; }
+  .join { display: flex; gap: 16px; align-items: center; }
+  .join img { width: 132px; height: 132px; flex: none; background: #fff; border-radius: 12px; padding: 6px; }
+  @media (max-width: 420px) { .join { flex-direction: column; align-items: stretch; } .join img { width: 200px; height: 200px; align-self: center; } }
   #urls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   #urls p { margin: 0; }
   #urls a {
@@ -129,7 +132,21 @@
   .people .who { flex: 1; min-width: 0; }
   .people .name { font-weight: 700; overflow-wrap: anywhere; }
   .people .meta { font-size: 13px; color: var(--muted); }
-  .people .acts { display: flex; gap: 6px; flex: none; }
+  .people a.find { font-size: 14px; font-weight: 600; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); color: var(--fg); text-decoration: none; }
+  .people li.now { background: rgba(var(--accent-rgb), .1); border-radius: 12px; padding: 10px; margin-bottom: 4px; }
+  .votes { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--surface-2); font-weight: 800; font-size: 15px; }
+  .chat-log { list-style: none; margin: 0 0 10px; padding: 0; max-height: 360px; overflow-y: auto; }
+  .chat-log li { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .chat-log li:first-child { border-top: 0; }
+  .chat-log .face { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); font-size: 17px; }
+  .chat-log .who { flex: 1; min-width: 0; }
+  .chat-log .name { font-size: 13px; font-weight: 700; color: var(--muted); }
+  .chat-log .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .chat-log .reacts { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .chat-log .empty { display: block; color: var(--muted); font-size: 14px; border: 0; }
+  .chat-form { display: flex; gap: 8px; }
+  .chat-form input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); font: inherit; }
+  .people .acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: none; max-width: 60%; }
   .tick { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--surface-2); color: var(--muted); }
   .tick.yes { background: rgba(var(--accent-rgb), .16); color: var(--accent); }
   .people li.new { animation: arrive .5s ease-out; }
@@ -151,6 +168,16 @@
   <h1><svg class="mark" aria-hidden="true" viewBox="0 3 64 22.5"><path fill="currentColor" d="M1.30 20.57L2.14 20.64L2.91 20.73L3.62 20.84L4.26 20.95L4.86 21.08L5.42 21.21L5.95 21.34L6.47 21.48L6.98 21.62L7.50 21.76L8.03 21.90L8.59 22.03L9.18 22.16L9.81 22.28L10.49 22.39L11.22 22.49L12.03 22.56L12.95 22.62L13.79 22.54L14.62 22.27L15.34 21.85L15.98 21.32L16.53 20.72L17.02 20.07L17.46 19.39L17.87 18.70L18.26 18.01L18.65 17.34L19.02 16.70L19.40 16.12L19.77 15.62L20.14 15.20L20.49 14.89L20.83 14.68L21.15 14.57L21.48 14.52L21.98 14.58L22.42 14.75L22.87 15.05L23.33 15.47L23.80 16.03L24.27 16.70L24.74 17.45L25.21 18.27L25.67 19.14L26.15 20.02L26.65 20.90L27.18 21.75L27.76 22.57L28.40 23.32L29.13 23.99L29.97 24.53L30.94 24.90L32.00 25.03L33.06 24.90L34.03 24.53L34.87 23.99L35.60 23.32L36.24 22.57L36.82 21.75L37.35 20.90L37.85 20.02L38.33 19.14L38.79 18.27L39.26 17.45L39.73 16.70L40.20 16.03L40.67 15.47L41.13 15.05L41.58 14.75L42.02 14.58L42.52 14.52L42.85 14.57L43.17 14.68L43.51 14.89L43.86 15.20L44.23 15.62L44.60 16.12L44.98 16.70L45.35 17.34L45.74 18.01L46.13 18.70L46.54 19.39L46.98 20.07L47.47 20.72L48.02 21.32L48.66 21.85L49.38 22.27L50.21 22.54L51.05 22.62L51.97 22.56L52.78 22.49L53.51 22.39L54.19 22.28L54.82 22.16L55.41 22.03L55.97 21.90L56.50 21.76L57.02 21.62L57.53 21.48L58.05 21.34L58.58 21.21L59.14 21.08L59.74 20.95L60.38 20.84L61.09 20.73L61.86 20.64L62.70 20.57L62.70 20.23L61.84 20.18L61.06 20.15L60.33 20.13L59.66 20.13L59.03 20.14L58.43 20.16L57.86 20.20L57.32 20.23L56.78 20.28L56.25 20.32L55.72 20.36L55.18 20.40L54.61 20.42L54.01 20.44L53.37 20.45L52.68 20.44L51.93 20.42L51.15 20.38L50.73 20.31L50.40 20.16L50.07 19.93L49.73 19.61L49.37 19.19L49.00 18.68L48.62 18.10L48.25 17.46L47.86 16.79L47.47 16.10L47.06 15.41L46.62 14.73L46.13 14.08L45.59 13.47L44.96 12.92L44.24 12.48L43.41 12.18L42.48 12.08L41.44 12.20L40.47 12.57L39.63 13.11L38.90 13.78L38.26 14.53L37.68 15.35L37.15 16.20L36.65 17.08L36.17 17.96L35.71 18.83L35.24 19.65L34.77 20.40L34.30 21.07L33.83 21.63L33.37 22.05L32.92 22.35L32.48 22.52L32.00 22.57L31.52 22.52L31.08 22.35L30.63 22.05L30.17 21.63L29.70 21.07L29.23 20.40L28.76 19.65L28.29 18.83L27.83 17.96L27.35 17.08L26.85 16.20L26.32 15.35L25.74 14.53L25.10 13.78L24.37 13.11L23.53 12.57L22.56 12.20L21.52 12.08L20.59 12.18L19.76 12.48L19.04 12.92L18.41 13.47L17.87 14.08L17.38 14.73L16.94 15.41L16.53 16.10L16.14 16.79L15.75 17.46L15.38 18.10L15.00 18.68L14.63 19.19L14.27 19.61L13.93 19.93L13.60 20.16L13.27 20.31L12.85 20.38L12.07 20.42L11.32 20.44L10.63 20.45L9.99 20.44L9.39 20.42L8.82 20.40L8.28 20.36L7.75 20.32L7.22 20.28L6.68 20.23L6.14 20.20L5.57 20.16L4.97 20.14L4.34 20.13L3.67 20.13L2.94 20.15L2.16 20.18L1.30 20.23Z"/><path fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" d="M28.6 16.1A3.55 3.55 0 0 1 35.4 16.1M25.3 12A8.9 8.9 0 0 1 38.7 12M22.3 9.4A12 12 0 0 1 41.7 9.4"/></svg>Wavelength</h1>
   <p class="sub" id="pc">Control page</p>
   <p class="warn" id="error" hidden></p>
+
+  <h2>Guests join here</h2>
+  <div class="card join">
+    <img id="joinQr" alt="QR code guests scan to listen">
+    <div>
+      <p class="note" style="margin:0">Guests on the same Wi-Fi scan this with their camera, or open an address
+        below. If the name doesn't open (some Android phones), use the number one.</p>
+      <div id="urls"></div>
+    </div>
+  </div>
 
   <h2>The door</h2>
   <div class="card">
@@ -175,6 +202,25 @@
     <ul class="people" id="lobby"></ul>
     <div class="door-sub"><span id="guestsTitle">In the party</span></div>
     <ul class="people" id="guests"></ul>
+  </div>
+
+  <h2>Song requests</h2>
+  <div class="card">
+    <p class="note" style="margin:0 0 6px">Guests ask for songs from their phones and vote. Most wanted is on top.
+      Tap <strong>Find</strong> to look it up, start it on this device, then tap <strong>Play now</strong> so guests see it.</p>
+    <ul class="people" id="requestList"></ul>
+  </div>
+
+  <h2>Party chat</h2>
+  <div class="card">
+    <p class="note" style="margin:0 0 8px">Everyone in the party can chat from the listening page. Messages stay on this
+      device, in memory only, and are gone when you stop Wavelength.</p>
+    <ul class="chat-log" id="chatLog"></ul>
+    <form class="chat-form" id="chatForm">
+      <input id="chatText" maxlength="300" autocomplete="off" placeholder="Say something to everyone" aria-label="Message to the party">
+      <button type="submit" class="primary">Send</button>
+      <button type="button" class="danger" id="chatClear">Clear</button>
+    </form>
   </div>
 
   <h2>Speakers</h2>
@@ -204,7 +250,7 @@
     <div class="row-btns">
       <button type="button" class="primary" id="pairBtn">Pair a device</button>
       <button type="button" id="openFolder">Open shared folder</button>
-      <a class="btn-link" href="/files" target="_blank" rel="noopener">Photos &amp; files page</a>
+      <a class="btn-link" href="/files" target="_blank" rel="noopener">Home drive page</a>
     </div>
     <p class="note" id="folderNote"></p>
   </div>
@@ -217,13 +263,6 @@
     <button type="button" class="primary" id="syncBtn">Sync the room</button>
     <p class="note" id="syncResult" aria-live="polite"></p>
     <ul class="people" id="syncList" hidden></ul>
-  </div>
-
-  <h2>Listen on other devices</h2>
-  <div class="card">
-    <p class="note" style="margin:0">On a phone, tablet or computer on the same Wi-Fi, open the first address.
-      If it doesn't open (some Android phones), use the number one.</p>
-    <div id="urls"></div>
   </div>
 
   <h2>This laptop</h2>
@@ -320,6 +359,11 @@
       var p = node('p');
       p.appendChild(link);
       urls.appendChild(p);
+    }
+    var join = shareBase();
+    if ($('joinQr').getAttribute('data-for') !== join) {
+      $('joinQr').setAttribute('data-for', join);
+      $('joinQr').src = '/api/qr.svg?text=' + encodeURIComponent(join + '/');
     }
 
     var silence = $('silence');
@@ -472,10 +516,89 @@
     if (state) renderChannels();      // app labels may have changed
   }
 
+  function renderRequests(d) {
+    var list = $('requestList');
+    if (!list || !d) return;
+    clear(list);
+    function row(r, now) {
+      var li = node('li', now ? 'now' : '');
+      li.appendChild(node('span', 'votes', now ? '▶' : '▲' + r.votes));
+      var who = node('div', 'who');
+      who.appendChild(node('div', 'name', r.text));
+      who.appendChild(node('div', 'meta', (now ? 'Now playing · ' : '') + r.emoji + ' ' + r.by + ' · ' +
+        (r.votes === 1 ? '1 vote' : r.votes + ' votes')));
+      li.appendChild(who);
+      var acts = node('div', 'acts');
+      var find = node('a', 'find', 'Find');
+      find.href = r.link; find.target = '_blank'; find.rel = 'noopener noreferrer';
+      acts.appendChild(find);
+      (now ? [{ label: 'Done', path: 'done' }]
+           : [{ label: 'Play now', cls: 'primary', path: 'play' }, { label: 'Remove', cls: 'danger', path: 'remove' }]
+      ).forEach(function (b) {
+        var btn = node('button', b.cls || '', b.label);
+        btn.type = 'button';
+        btn.addEventListener('click', function () {
+          btn.disabled = true;
+          api('POST', '/api/requests/' + r.id + '/' + b.path, {}).then(renderRequests, fail);
+        });
+        acts.appendChild(btn);
+      });
+      li.appendChild(acts);
+      return li;
+    }
+    if (d.playing) list.appendChild(row(d.playing, true));
+    d.waiting.forEach(function (r) { list.appendChild(row(r, false)); });
+    if (!d.playing && !d.waiting.length) list.appendChild(node('li', 'empty', 'No requests yet. Guests ask from the listening page.'));
+  }
+
+  function renderChat(d) {
+    var log = $('chatLog');
+    if (!log || !d) return;
+    var key = JSON.stringify(d.messages.map(function (m) { return [m.id, m.reactions]; }));
+    if (key === renderChat.key) return;
+    renderChat.key = key;
+    var atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    clear(log);
+    if (!d.messages.length) log.appendChild(node('li', 'empty', 'No messages yet.'));
+    d.messages.forEach(function (m) {
+      var li = node('li');
+      li.appendChild(node('span', 'face', m.emoji));
+      var who = node('div', 'who');
+      who.appendChild(node('div', 'name', (m.host ? 'You (host)' : m.by) + ' · ' +
+        new Date(m.at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
+      who.appendChild(node('div', 'text', m.text));
+      if (m.reactions.length) who.appendChild(node('div', 'reacts', m.reactions.map(function (r) { return r.emoji + ' ' + r.count; }).join('  ')));
+      li.appendChild(who);
+      var del = node('button', 'danger', 'Remove');
+      del.type = 'button';
+      del.addEventListener('click', function () {
+        del.disabled = true;
+        api('POST', '/api/chat/' + m.id + '/delete', {}).then(renderChat, fail);
+      });
+      li.appendChild(del);
+      log.appendChild(li);
+    });
+    if (atBottom) log.scrollTop = log.scrollHeight;
+  }
+  function refreshChat() { return api('GET', '/api/chat').then(renderChat, function () {}); }
+  $('chatForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var text = $('chatText').value.trim();
+    if (!text) return;
+    api('POST', '/api/chat', { text: text }).then(function (d) {
+      $('chatText').value = ''; renderChat(d); $('chatLog').scrollTop = $('chatLog').scrollHeight;
+    }, fail);
+  });
+  $('chatClear').addEventListener('click', function () {
+    api('POST', '/api/chat/clear', {}).then(renderChat, fail);
+  });
+
   function refresh() {
     return api('GET', '/api/state').then(function (s) {
       state = s;
       renderState();
+      renderRequests(s.requests);
+      refreshChat();
       if (lostShown) { lostShown = false; showError(''); }
     }, function (e) {
       lostShown = true;

@@ -26,7 +26,9 @@ MAX_MESSAGE = 4 * 1024 * 1024     # biggest frame a peer may send us
 
 
 def web_dir():
-    """Folder holding the web pages, also when bundled by PyInstaller."""
+    """Folder holding the web pages, also when bundled by PyInstaller or the Android app (WAVELENGTH_WEB)."""
+    if os.environ.get("WAVELENGTH_WEB"):
+        return os.environ["WAVELENGTH_WEB"]
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     return os.path.join(base, "web")
 

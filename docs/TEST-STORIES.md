@@ -28,6 +28,10 @@ Every way sound can move between your devices today, and how to check each one.
 | 21 | Phone keeps playing with the screen locked | iPhone listening, press the side button | New, test it: this is the fix for the drops every 10 to 30 s |
 | 22 | Host turns one phone down or mutes it | Control page → **Speakers** | New, test it |
 | 23 | Guest invites a friend and sees "Host your own" | Listening page → **Invite someone in the room**, **Host your own →** | New, test it |
+| 24 | Host the party from an Android phone | Android app → **Start the party**; guests scan the QR code | New, test it |
+| 25 | Back up a phone to the home drive and free up space | Home drive page → **Back up photos & videos** | New, test it |
+| 26 | Guests ask for songs and vote; the host plays the most wanted | Listening page → **Song requests**; control page → **Song requests** | New, test it |
+| 27 | Everyone in the party chats and reacts; the host can remove messages or clear the chat | Listening page → **Party chat**; control page → **Party chat** | New, test it |
 
 ## How to run the new ones
 
@@ -75,6 +79,28 @@ screen should show a player with the channel and the Mac's name. Note the time o
 control page, under **Speakers**, drag that phone's slider to 40% and tap **Mute**: the phone should follow within
 a second and say who changed it. On the phone, tap **Invite someone in the room**: the share sheet should open with
 the room's link.
+
+**Story 24:** build and install the app (android/README.md), open **Wavelength** on the Android phone and tap
+**Start the party**. Allow the audio permission and **Start now**. Play a song in YouTube Music or Spotify on that
+phone. On the iPhone or the Mac, scan the QR code at the top of the host panel: the song should play there in sync.
+Note any app that comes through silent.
+
+**Story 25:** on a paired phone, open the home drive (the listening page's **Home drive** link) and tap **Back up
+photos & videos**. Pick 20 or so, including a video. Each should land in "From <phone>/<month it was taken>" on
+the host, and the page should say how much space you can free. Then pick the same ones plus a few new ones: only
+the new ones should upload. Lock the phone halfway through a big video and check that picking again resumes.
+
+**Story 26:** with two phones in the party, type a song on one under **Song requests** and tap **Ask**. Within 4
+seconds it should show on the other phone and on the Mac's control page. Tap ▲ on it from the second phone: its
+count goes to 2 and it moves to the top. Ask for the same song again with different capitals: it should count as a
+vote, not a second entry. On the Mac, tap **Find** (it opens a YouTube search), start the song, then tap **Play
+now**: both phones should show **Now playing** with who asked for it.
+
+**Story 27:** with two phones in the party, type a message under **Party chat** on one and tap **Send**. Within 2
+seconds it should show on the other phone and on the Mac's control page, with the sender's name and emoji. On the
+second phone tap **☺ +**, then 🔥: the count shows on both phones and on the Mac. A phone that hasn't been let in
+should not see the chat at all. On the Mac, tap **Remove** on one message, then **Clear**: both phones empty out.
+Stop and restart Wavelength: the chat is gone.
 
 ## What to note for each
 

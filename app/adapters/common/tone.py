@@ -3,10 +3,10 @@
 import logging
 import math
 import time
-
-import numpy as np
+from array import array
 
 from ..base import PcmSource
+from .pcm import to_bytes
 
 TONE_RATE = 48000
 
@@ -31,14 +31,14 @@ class ToneSource(PcmSource):
         log.info("Test tone: %g Hz at %d Hz stereo, beep every second", self.freq, rate)
         n = 0
         start = time.monotonic()
+        w_tone, w_beep, beep_len = 2 * math.pi * self.freq / rate, 2 * math.pi * 880 / rate, rate * 0.08
+        sin = math.sin
         while not stop.is_set():
-            idx = np.arange(n, n + frames)
-            t = idx / rate
-            wave = 0.15 * np.sin(2 * math.pi * self.freq * t)
-            beep = (idx % rate) < rate * 0.08
-            wave = np.where(beep, 0.35 * np.sin(2 * math.pi * 880 * t), wave)
-            pcm = (wave * 32767).astype("<i2")
-            self.emit(stop, np.repeat(pcm[:, None], 2, axis=1).tobytes())
+            mono = [int(32767 * (0.35 * sin(w_beep * i) if i % rate < beep_len else 0.15 * sin(w_tone * i)))
+                    for i in range(n, n + frames)]
+            pcm = array("h", bytes(frames * 4))
+            pcm[0::2] = pcm[1::2] = array("h", mono)
+            self.emit(stop, to_bytes(pcm))
             n += frames
             delay = start + n / rate - time.monotonic()
             if delay > 0:

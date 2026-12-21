@@ -98,6 +98,50 @@
   #toggle svg { width: 30px; height: 30px; display: block; }
   #toggle.on { background: var(--fg); color: var(--bg); box-shadow: 0 0 0 calc(var(--level) * 16px) rgba(var(--accent-rgb), .22), 0 10px 26px -10px rgba(0,0,0,.6); }
 
+  /* ---------------------------------------------------------------- song requests */
+  #requests h2 { margin: 0 0 4px; font-size: 17px; }
+  #requests .hint { margin: 0 0 12px; }
+  .ask { display: flex; gap: 8px; }
+  .ask input { flex: 1; min-width: 0; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); font-size: 16px; }
+  .ask button { flex: none; padding: 0 18px; border: 0; border-radius: 999px; background: var(--accent); color: var(--accent-fg); font-weight: 800; font-size: 15px; cursor: pointer; }
+  .ask button:disabled { opacity: .5; cursor: default; }
+  .req-msg { margin: 8px 0 0; font-size: 13px; color: var(--muted); min-height: 1.2em; }
+  .req-msg.bad { color: var(--danger, #ff6b6b); }
+  .req-now { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: rgba(var(--accent-rgb), .14); font-size: 14px; overflow-wrap: anywhere; }
+  .req-now strong { color: var(--accent); }
+  .req-list { list-style: none; margin: 6px 0 0; padding: 0; }
+  .req-list li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); }
+  .req-list li:first-child { border-top: 0; }
+  .req-list .song { flex: 1; min-width: 0; }
+  .req-list .song b { display: block; font-size: 15px; overflow-wrap: anywhere; }
+  .req-list .song span { font-size: 12px; color: var(--muted); }
+  .vote { flex: none; min-width: 52px; padding: 7px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); font-weight: 800; cursor: pointer; }
+  .vote[aria-pressed=true] { background: var(--accent); border-color: transparent; color: var(--accent-fg); }
+  .take-back { flex: none; border: 0; background: none; color: var(--muted); font-size: 13px; text-decoration: underline; cursor: pointer; }
+  .req-empty { color: var(--muted); font-size: 14px; padding: 8px 0 0; }
+  /* ---------------------------------------------------------------- party chat */
+  #chat h2 { margin: 0 0 4px; font-size: 17px; }
+  #chat .hint { margin: 0 0 10px; }
+  .chat-log { list-style: none; margin: 0; padding: 4px 2px; max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+  .chat-log li { display: flex; gap: 8px; align-items: flex-end; max-width: 92%; }
+  .chat-log li.mine { align-self: flex-end; flex-direction: row-reverse; }
+  .chat-log .face { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); font-size: 16px; }
+  .chat-log .bubble { padding: 8px 12px; border-radius: 16px 16px 16px 4px; background: var(--surface-2); min-width: 0; }
+  .chat-log li.mine .bubble { border-radius: 16px 16px 4px 16px; background: rgba(var(--accent-rgb), .18); }
+  .chat-log .who { display: block; font-size: 12px; font-weight: 700; color: var(--muted); }
+  .chat-log li.host .who { color: var(--accent); }
+  .chat-log .text { display: block; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .chat-log .reacts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+  .chat-log .reacts button { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 13px; cursor: pointer; }
+  .chat-log .reacts button[aria-pressed=true] { border-color: var(--accent); background: rgba(var(--accent-rgb), .14); }
+  .chat-log .reacts .more { color: var(--muted); }
+  .chat-log .del { border: 0; background: none; padding: 0; margin-top: 4px; color: var(--muted); font-size: 12px; text-decoration: underline; cursor: pointer; }
+  .chat-empty { color: var(--muted); font-size: 14px; text-align: center; padding: 10px 0; }
+  .chat-form { display: flex; gap: 8px; margin-top: 10px; }
+  .chat-form input { flex: 1; min-width: 0; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); font-size: 16px; }
+  .chat-form button { flex: none; padding: 0 18px; border: 0; border-radius: 999px; background: var(--accent); color: var(--accent-fg); font-weight: 800; font-size: 15px; cursor: pointer; }
+  .chat-form button:disabled { opacity: .5; cursor: default; }
+  .chat-msg { margin: 6px 0 0; font-size: 13px; color: var(--danger, #ff6b6b); min-height: 1.2em; }
   /* ---------------------------------------------------------------- cards and rows */
   /* ---------------------------------------------------------------- the door (knock to join) */
   #door { display: none; }
@@ -271,6 +315,29 @@
     <button id="toggle" type="button" aria-label="Listen"></button>
   </div>
 
+  <section class="card" id="requests" hidden>
+    <h2>Song requests</h2>
+    <p class="hint">Ask for a song. Tap ▲ on the ones you want too; the host plays the most wanted first.</p>
+    <form class="ask" id="askForm">
+      <input id="askText" maxlength="100" autocomplete="off" enterkeyhint="send" placeholder="Song and artist, or a link" aria-label="Song to request">
+      <button type="submit" id="askBtn">Ask</button>
+    </form>
+    <p class="req-msg" id="askMsg" aria-live="polite"></p>
+    <p class="req-now" id="reqNow" hidden></p>
+    <ul class="req-list" id="reqList"></ul>
+  </section>
+
+  <section class="card" id="chat" hidden>
+    <h2>Party chat</h2>
+    <p class="hint">Only people in this party see it. It's gone when the host stops Wavelength.</p>
+    <ul class="chat-log" id="chatLog" aria-live="polite"></ul>
+    <form class="chat-form" id="chatForm">
+      <input id="chatText" maxlength="300" autocomplete="off" enterkeyhint="send" placeholder="Say something to the room" aria-label="Message to the party">
+      <button type="submit" id="chatBtn">Send</button>
+    </form>
+    <p class="chat-msg" id="chatMsg" aria-live="polite"></p>
+  </section>
+
   <section class="card">
     <div class="row">
       <div class="row-head">
@@ -338,9 +405,217 @@
     <p class="share-note" id="inviteNote" hidden></p>
     <p class="made">Made with <strong>Wavelength</strong> · <a href="/host" id="hostOwn">Host your own →</a></p>
   </section>
-  <p class="files-link"><a href="/files">Photos &amp; files on this host →</a></p>
+  <p class="files-link"><a href="/files">Home drive: back up and browse →</a></p>
 </main>
 
+<script>
+// Song requests: ask for a song, vote others up. Polls while this page is open and the guest is in the party.
+(function () {
+  'use strict';
+  function $(id) { return document.getElementById(id); }
+  function node(tag, cls, text) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+  var card = $('requests'), list = $('reqList'), msg = $('askMsg'), timer = null;
+
+  var sayTimer = null;
+  function say(text, bad) {
+    msg.textContent = text || ''; msg.className = 'req-msg' + (bad ? ' bad' : '');
+    clearTimeout(sayTimer);
+    if (text) sayTimer = setTimeout(function () { msg.textContent = ''; }, 6000);
+  }
+
+  function call(method, path, body) {
+    var init = { method: method, cache: 'no-store', headers: {} };
+    if (body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
+    return fetch(path, init).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) { var e = new Error(data.error || ('HTTP ' + res.status)); e.status = res.status; throw e; }
+        return data;
+      });
+    });
+  }
+
+  function votes(n) { return n === 1 ? '1 vote' : n + ' votes'; }
+
+  function render(d) {
+    card.hidden = false;
+    var now = $('reqNow');
+    now.hidden = !d.playing;
+    if (d.playing) {
+      now.textContent = '';
+      now.appendChild(node('strong', '', 'Now playing: '));
+      now.appendChild(document.createTextNode(d.playing.text + ' · asked by ' + d.playing.by));
+    }
+    while (list.firstChild) list.removeChild(list.firstChild);
+    d.waiting.forEach(function (r) {
+      var li = node('li');
+      var song = node('div', 'song');
+      song.appendChild(node('b', '', r.text));
+      song.appendChild(node('span', '', r.emoji + ' ' + (r.mine ? 'You' : r.by) + ' · ' + votes(r.votes)));
+      li.appendChild(song);
+      if (r.mine) {
+        var back = node('button', 'take-back', 'Take back');
+        back.type = 'button';
+        back.addEventListener('click', function () { back.disabled = true; act('/api/requests/' + r.id + '/withdraw', {}); });
+        li.appendChild(back);
+      }
+      var vote = node('button', 'vote', '▲ ' + r.votes);
+      vote.type = 'button';
+      vote.setAttribute('aria-pressed', r.voted ? 'true' : 'false');
+      vote.setAttribute('aria-label', (r.voted ? 'Remove your vote for ' : 'Vote for ') + r.text + ', ' + votes(r.votes));
+      vote.addEventListener('click', function () { vote.disabled = true; act('/api/requests/' + r.id + '/vote', { on: !r.voted }); });
+      li.appendChild(vote);
+      list.appendChild(li);
+    });
+    if (!d.waiting.length) list.appendChild(node('li', 'req-empty', d.playing ? 'Nothing else asked for yet.' : 'No requests yet. Be the first.'));
+  }
+
+  function act(path, body) {
+    return call('POST', path, body).then(render, function (e) { say(e.message, true); refresh(); });
+  }
+
+  function refresh() {
+    if (!document.body.classList.contains('in-party') || document.hidden) return Promise.resolve();
+    return call('GET', '/api/requests').then(render, function (e) { if (e.status === 403) card.hidden = true; });
+  }
+
+  $('askForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var text = $('askText').value.trim();
+    if (!text) { say('Type a song, or paste a link.', true); return; }
+    $('askBtn').disabled = true;
+    call('POST', '/api/requests', { text: text }).then(function (d) {
+      render(d);
+      $('askText').value = '';
+      say(d.added ? 'Asked! Others can vote it up now.' : 'Already on the list, so it got your vote.');
+    }, function (e) { say(e.message, true); }).then(function () { $('askBtn').disabled = false; });
+  });
+
+  document.addEventListener('visibilitychange', refresh);
+  refresh();
+  document.addEventListener('wavelength:in', refresh);
+  timer = setInterval(refresh, 4000);
+})();
+</script>
+<script>
+// Party chat: short messages and reactions for everyone in the party. Polls while this page is open.
+(function () {
+  'use strict';
+  function $(id) { return document.getElementById(id); }
+  function node(tag, cls, text) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+  var card = $('chat'), log = $('chatLog'), msg = $('chatMsg'), lastSeq = -1, lastKey = '';
+
+  function call(method, path, body) {
+    var init = { method: method, cache: 'no-store', headers: {} };
+    if (body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
+    return fetch(path, init).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) { var e = new Error(data.error || ('HTTP ' + res.status)); e.status = res.status; throw e; }
+        return data;
+      });
+    });
+  }
+  var msgTimer = null;
+  function say(text) {
+    msg.textContent = text || '';
+    clearTimeout(msgTimer);
+    if (text) msgTimer = setTimeout(function () { msg.textContent = ''; }, 5000);
+  }
+  function clock(at) {
+    var d = new Date(at * 1000);
+    return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+
+  function render(d) {
+    card.hidden = false;
+    // only redraw when something changed, so a guest's open reaction picker isn't closed by the poll
+    var key = d.seq + ':' + d.messages.length + ':' + d.messages.map(function (m) {
+      return m.reactions.map(function (r) { return r.emoji + r.count + (r.mine ? 1 : 0); }).join('');
+    }).join('|');
+    if (key === lastKey) return;
+    lastKey = key;
+    var atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40 || d.seq !== lastSeq;
+    lastSeq = d.seq;
+    while (log.firstChild) log.removeChild(log.firstChild);
+    if (!d.messages.length) log.appendChild(node('li', 'chat-empty', 'No messages yet. Say hi to the room.'));
+    d.messages.forEach(function (m) {
+      var li = node('li', (m.mine ? 'mine' : '') + (m.host ? ' host' : ''));
+      li.appendChild(node('span', 'face', m.emoji));
+      var b = node('div', 'bubble');
+      b.appendChild(node('span', 'who', (m.mine ? 'You' : m.by) + ' · ' + clock(m.at)));
+      b.appendChild(node('span', 'text', m.text));
+      var reacts = node('div', 'reacts');
+      m.reactions.forEach(function (r) { reacts.appendChild(reactBtn(m, r.emoji, r.count, r.mine)); });
+      var more = node('button', 'more', '☺ +');
+      more.type = 'button';
+      more.setAttribute('aria-label', 'React to this message');
+      more.addEventListener('click', function () {
+        more.remove();
+        d.reactions.forEach(function (e) {
+          if (!m.reactions.some(function (r) { return r.emoji === e; })) reacts.appendChild(reactBtn(m, e, 0, false));
+        });
+      });
+      reacts.appendChild(more);
+      b.appendChild(reacts);
+      if (m.mine) {
+        var del = node('button', 'del', 'Delete');
+        del.type = 'button';
+        del.addEventListener('click', function () { del.disabled = true; act('/api/chat/' + m.id + '/delete', {}); });
+        b.appendChild(del);
+      }
+      li.appendChild(b);
+      log.appendChild(li);
+    });
+    if (atBottom) log.scrollTop = log.scrollHeight;
+  }
+
+  function reactBtn(m, emoji, count, mine) {
+    var btn = node('button', '', count ? emoji + ' ' + count : emoji);
+    btn.type = 'button';
+    btn.setAttribute('aria-pressed', mine ? 'true' : 'false');
+    btn.setAttribute('aria-label', (mine ? 'Remove your ' : 'React ') + emoji);
+    btn.addEventListener('click', function () { btn.disabled = true; act('/api/chat/' + m.id + '/react', { emoji: emoji, on: !mine }); });
+    return btn;
+  }
+
+  function act(path, body) {
+    lastKey = '';
+    return call('POST', path, body).then(render, function (e) { say(e.message); refresh(); });
+  }
+
+  function refresh() {
+    if (!document.body.classList.contains('in-party') || document.hidden) return Promise.resolve();
+    return call('GET', '/api/chat').then(render, function (e) { if (e.status === 403) card.hidden = true; });
+  }
+
+  $('chatForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var text = $('chatText').value.trim();
+    if (!text) return;
+    $('chatBtn').disabled = true;
+    lastKey = '';
+    call('POST', '/api/chat', { text: text }).then(function (d) {
+      $('chatText').value = '';
+      render(d);
+      log.scrollTop = log.scrollHeight;
+    }, function (e) { say(e.message); }).then(function () { $('chatBtn').disabled = false; });
+  });
+
+  document.addEventListener('visibilitychange', refresh);
+  document.addEventListener('wavelength:in', refresh);
+  refresh();
+  setInterval(refresh, 2000);
+})();
+</script>
 <script src="/knock-tone.js"></script>
 <script src="/room-sync.js"></script>
 <script>
@@ -641,7 +916,8 @@
     return curve;
   }
 
-  function start() {
+  // `reuse`: an AudioContext a tap already started (the Knock tap), so no new tap is needed.
+  function start(reuse) {
     listening = true;
     underruns = 0; nextTime = 0; lastArrival = 0; fmt = null; role = 'both'; channelDelay = 0;
     lastLate = -1e9; lastAutoRaise = -1e9; pending = []; syncErr = 0;
@@ -652,7 +928,8 @@
     try {
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) throw new Error('this browser has no Web Audio support');
-      try { ctx = new AC({ latencyHint: 'interactive' }); } catch (e) { ctx = new AC(); }
+      if (reuse) ctx = reuse;
+      else { try { ctx = new AC({ latencyHint: 'interactive' }); } catch (e) { ctx = new AC(); } }
       gainNode = ctx.createGain();
       gainNode.gain.value = muted ? 0 : volume / SHAPER_RANGE;
       var limiter = ctx.createWaveShaper();
@@ -1240,14 +1517,29 @@
 
   function stopKnockTones() {
     clearTimeout(door.toneTimer); door.toneTimer = null;
+    if (door.out) { try { door.out.disconnect(); } catch (e) { /* ignore */ } door.out = null; }
     if (door.ctx) { try { door.ctx.close(); } catch (e) { /* ignore */ } door.ctx = null; }
+  }
+
+  // The AudioContext the Knock tap made, with the knock tones cut off, for the player to keep using: a phone only
+  // lets a page make sound that a tap started, so this lets music start the moment the host says yes, no 2nd tap.
+  function takeKnockAudio() {
+    clearTimeout(door.toneTimer); door.toneTimer = null;
+    if (door.out) { try { door.out.disconnect(); } catch (e) { /* ignore */ } door.out = null; }
+    var c = door.ctx;
+    door.ctx = null;
+    return c && c.state !== 'closed' ? c : null;
   }
 
   function knockTones() {
     // Play the code now and every few seconds, until the host answers. Needs the AudioContext made in the tap.
     clearTimeout(door.toneTimer);
     if (!door.ctx || !door.code || !window.KnockTone) return;
-    try { if (door.ctx.state !== 'running') door.ctx.resume(); KnockTone.play(door.ctx, door.code); }
+    try {
+      if (door.ctx.state !== 'running') door.ctx.resume();
+      if (!door.out) { door.out = door.ctx.createGain(); door.out.connect(door.ctx.destination); }
+      KnockTone.play(door.ctx, door.code, 0, undefined, door.out);
+    }
     catch (e) { /* tones are a bonus: the host can still let the guest in without them */ }
     door.toneTimer = setTimeout(knockTones, KnockTone.sequenceMs() + 1700);
   }
@@ -1282,16 +1574,20 @@
   }
 
   function enterParty() {
-    stopKnockTones();
+    var tapped = takeKnockAudio();
     clearTimeout(door.pollTimer);
     door.open = false;
     document.body.classList.remove('at-door');
-    setStatus('Stopped', false, 'You’re in! Tap play to listen.');
+    if (tapped && !listening) start(tapped);       // the Knock tap already allowed sound: play straight away
+    else setStatus('Stopped', false, 'You’re in! Tap play to listen.');
   }
 
   function applyDoor(d) {
     renderEmojis(d.emojis || []);
     var v = d.visitor;
+    var wasIn = document.body.classList.contains('in-party');
+    document.body.classList.toggle('in-party', !!d.admitted);    // song requests and chat wait for this
+    if (d.admitted && !wasIn) document.dispatchEvent(new Event('wavelength:in'));
     if (d.admitted) { if (door.open) enterParty(); return true; }
     if (listening) stop();
     if (v && v.status === 'waiting') { door.code = v.code; showWaiting(v); }
@@ -1306,7 +1602,7 @@
     return fetch('/api/door', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
       var inside = applyDoor(d);
       clearTimeout(door.pollTimer);
-      if (!inside) door.pollTimer = setTimeout(checkDoor, d.visitor && d.visitor.status === 'waiting' ? 1200 : 4000);
+      if (!inside) door.pollTimer = setTimeout(checkDoor, d.visitor && d.visitor.status === 'waiting' ? 500 : 4000);
       return inside;
     }, function () { return true; });     // can't tell: let the socket decide
   }

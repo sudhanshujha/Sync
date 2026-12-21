@@ -1,1 +1,1 @@
-"""Photos & files: a shared folder on the host that the host's paired devices can send to and browse."""
+"""Home drive: a shared folder on the host that paired devices back up to, send to and browse."""

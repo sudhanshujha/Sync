@@ -117,6 +117,175 @@ silences the stream, turn the PC's volume down to its lowest setting instead.
 - App channels need a recent Windows 10 or Windows 11. On older Windows, only *Everything* works.
 - Sync is good to roughly 10 ms over Wi-Fi: a stereo pair sounds right, but it isn't studio-precise.
 
+## How it works, in pictures
+
+### For people at the party
+
+**Joining.** A guest scans the QR code. No app, no account. In the default "ask" mode the host lets each guest in.
+The guest's phone also plays a quiet, high-pitched knock code, so the host can see the guest is really in the room.
+
+```mermaid
+sequenceDiagram
+    actor Guest as Guest's phone
+    participant WL as Wavelength (host)
+    actor Host as Host's control page
+    Guest->>WL: Scan the QR code, open the page
+    Guest->>WL: Knock: name + emoji
+    Guest-->>Host: Plays the knock code as near-silent tones
+    Host->>Host: The mic hears it: "heard in the room"
+    WL->>Host: Riya is under Waiting
+    Host->>WL: Let in
+    WL->>Guest: A pass (cookie)
+    Guest->>WL: Listen
+    WL-->>Guest: The host's sound, in sync with everyone
+```
+
+**Listening together.** Whatever plays on the host (a song, a YouTube video, a movie or a series) goes to every
+device at the same moment. Room sync lines them up by ear, so nobody has to drag a delay slider.
+
+```mermaid
+flowchart LR
+    Play["The host plays something<br/>Spotify · YouTube · a movie"] --> Capture["Wavelength picks up<br/>the host's sound"]
+    Capture --> CH1["Channel: Everything"]
+    Capture --> CH2["Channel: one app,<br/>e.g. VLC"]
+    CH1 --> P1["📱 Phone"]
+    CH1 --> P2["📱 Phone (Left)"]
+    CH1 --> P3["📱 Phone (Right)"]
+    CH2 --> TV["📺 TV / projector browser"]
+    Sync(["Room sync: each device chirps,<br/>the host's mic times them,<br/>each one is nudged into step"]) -.-> P1 & P2 & P3
+```
+
+**At the party.** People in the party can ask for songs, vote them up and chat. The host stays in charge.
+
+```mermaid
+flowchart TB
+    subgraph Guests["Guests' phones"]
+        Ask["Ask for a song"]
+        Vote["▲ Vote one up"]
+        Say["Send a message, react ❤️ 😂 🔥 👍"]
+    end
+    subgraph Host["Host's control page"]
+        Lobby["Lobby: let in / decline"]
+        Queue["Song requests, most wanted first:<br/>Find · Play now · Remove"]
+        Mod["Party chat: Remove · Clear"]
+        Speakers["Speakers: volume and mute per device"]
+    end
+    Ask --> Queue
+    Vote --> Queue
+    Say --> Mod
+    Queue -- "Now playing" --> Guests
+    Mod -- "Messages, live" --> Guests
+```
+
+**Home drive.** Only the host's own paired devices (not party guests) can do this. A phone backs up its photos and
+videos to the host, every byte is checked, and then the phone can free up space.
+
+```mermaid
+sequenceDiagram
+    actor Phone as Host's phone
+    participant WL as Wavelength (host)
+    participant Disk as "Wavelength Shared" folder
+    Phone->>WL: Pair once with a 6-digit code or QR
+    WL-->>Phone: Device key (only its hash is stored)
+    Phone->>WL: Back up photos & videos
+    WL->>WL: Skip what's already backed up
+    Phone->>WL: Upload the new ones
+    WL->>Disk: Save to From (device)/(YYYY-MM), SHA-256 checked while writing
+    WL-->>Phone: "Every byte was checked. You can free up 1.2 GB."
+```
+
+### For developers: the code
+
+**The layers.** Pages talk to one gateway. The gateway checks who is asking and hands each request or stream to a
+service. Services use adapters for anything that depends on the OS, so a new platform only adds adapters.
+
+```mermaid
+flowchart TB
+    subgraph Web["web/ (pages, plain HTML + JS)"]
+        direction LR
+        index["index.html<br/>listener: door, player,<br/>requests, chat"]
+        control["control.html<br/>host panel"]
+        files["files.html<br/>home drive"]
+        host["host.html<br/>host your own"]
+        js["knock-tone.js · room-sync.js"]
+    end
+    subgraph Core["app/core"]
+        gateway["gateway.py<br/>pages, security checks,<br/>/mesh, /ws, /api routes"]
+        peer["peer.py + protocol.py<br/>many streams on one socket"]
+        door["door.py<br/>knock, lobby, passes"]
+        pairing["pairing.py<br/>Home devices"]
+        trust["trust.py<br/>GUEST · PAIRED · LOCAL"]
+        party["party.py<br/>who is in the party"]
+        fanout["fanout.py<br/>one source → many"]
+    end
+    subgraph Services["app/services"]
+        audio["audio/<br/>channels, hub, roles,<br/>room_sync"]
+        req["requests/"]
+        chat["chat/"]
+        filesvc["files/<br/>service, drive"]
+        system["system/"]
+    end
+    subgraph Media["app/media"]
+        registry["registry.py · lanes.py<br/>clock.py · ports.py"]
+    end
+    subgraph Adapters["app/adapters (per OS)"]
+        win["windows/<br/>WASAPI, app loopback"]
+        mac["macos/<br/>system audio"]
+        andr["android/<br/>system audio"]
+        common["common/<br/>tone, pcm, fake"]
+        ws["transport/websocket.py"]
+    end
+    Web -- "HTTP + WebSocket" --> gateway
+    gateway --> peer & door & pairing & trust
+    gateway --> Services
+    req & chat --> party --> door & pairing
+    filesvc --> pairing
+    audio --> fanout
+    audio --> registry
+    registry --> Adapters
+    peer --> ws
+```
+
+**How sound travels.** A source adapter captures sound on its own thread. Fanout moves it onto the event loop. Each
+channel's hub sends it to every listener through a lane that drops the oldest audio when a phone falls behind, so
+delay never builds up.
+
+```mermaid
+flowchart LR
+    src["Source adapter<br/>WASAPI · macOS · Android<br/>or test tone"] -- "PCM, 20 ms chunks" --> hub["ChannelHub<br/>(a Fanout)"]
+    hub --> l1["Listener + Lane<br/>'latest' policy"]
+    hub --> l2["Listener + Lane"]
+    l1 -- "/mesh binary frame:<br/>header + server time + PCM" --> b1["Browser<br/>Web Audio, played at<br/>server time + shared delay"]
+    l2 --> b2["Browser"]
+    clock["clock.py<br/>ping/pong clock sync"] -.-> b1 & b2
+```
+
+**Who may do what.** Every request is sorted into one of three trust levels.
+
+```mermaid
+flowchart LR
+    R["Request"] --> Q1{"From the host<br/>machine itself?"}
+    Q1 -- yes --> LOCAL["LOCAL<br/>everything: control panel,<br/>pairing, Play now, Clear chat"]
+    Q1 -- no --> Q2{"Paired Home<br/>device key?"}
+    Q2 -- yes --> PAIRED["PAIRED<br/>home drive, files,<br/>plus everything a guest gets"]
+    Q2 -- no --> Q3{"Let in by the host<br/>(or door open)?"}
+    Q3 -- yes --> GUEST["GUEST<br/>listen, ask for songs,<br/>vote, chat"]
+    Q3 -- no --> DOOR["At the door:<br/>knock and wait"]
+```
+
+**Where things are.**
+
+| Folder | What's in it |
+| --- | --- |
+| `wavelength.py` | Starts the host: builds the adapters and services, prints the address and QR code |
+| `wavelength_android.py`, `android/` | The Android app; runs the same server inside the phone with Chaquopy |
+| `app/core/` | Gateway, connections and wire protocol, the door, pairing, trust |
+| `app/services/` | One folder per feature: audio, requests, chat, files, system |
+| `app/media/` | Shared media plumbing: adapter registry, outgoing lanes, clock |
+| `app/adapters/` | Everything OS-specific: sound capture per platform, the WebSocket transport |
+| `web/` | The pages people open, plus the knock-tone and room-sync code that runs in the browser |
+| `tests/` | pytest suites; `test_browser.py` drives real pages with Playwright |
+
 ## For developers
 
 ```powershell

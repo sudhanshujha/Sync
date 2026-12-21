@@ -28,7 +28,8 @@
   function sequenceMs() { return (CODE_LENGTH + 1) * (TONE_MS + GAP_MS); }
 
   // ---- sending: schedule one code on an AudioContext, starting at `when` (ctx seconds). Returns the end time.
-  function play(ctx, code, when, volume) {
+  // `out` is the node to play into (default the speakers); disconnect it to cut tones already scheduled.
+  function play(ctx, code, when, volume, out) {
     var t = Math.max(when || 0, ctx.currentTime + 0.05);
     var level = volume === undefined ? 0.5 : volume;
     var freqs = [START_HZ].concat(code.map(symbolHz));
@@ -42,7 +43,7 @@
       gain.gain.setValueAtTime(level, t + (TONE_MS - RAMP_MS) / 1000);
       gain.gain.linearRampToValueAtTime(0, t + TONE_MS / 1000);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(out || ctx.destination);
       osc.start(t);
       osc.stop(t + TONE_MS / 1000 + 0.01);
       t += (TONE_MS + GAP_MS) / 1000;

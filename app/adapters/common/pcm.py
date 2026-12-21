@@ -1,6 +1,11 @@
-"""Pure PCM helpers (no OS APIs) shared by the audio source adapters."""
+"""Pure PCM helpers (no OS APIs) shared by the audio source adapters.
 
-import numpy as np
+Plain Python (the array module), no numpy: numpy's native code doesn't load on every Android version, and these
+run on 20 ms blocks, which is fast enough without it.
+"""
+
+import sys
+from array import array
 
 SILENCE_PEAK = 4    # |sample| <= 4 (about -78 dBFS) counts as silence
 
@@ -9,17 +14,35 @@ def to_stereo(data: bytes, channels: int) -> bytes:
     """Downmix interleaved int16 PCM to stereo: keep the first two channels, or duplicate mono."""
     if channels == 2:
         return data
-    pcm = np.frombuffer(data, dtype="<i2").reshape(-1, channels)
-    pcm = np.repeat(pcm, 2, axis=1) if channels == 1 else pcm[:, :2]
-    return np.ascontiguousarray(pcm).tobytes()
+    pcm = samples(data)
+    frames = len(pcm) // channels
+    out = array("h", bytes(frames * 4))
+    out[0::2] = pcm[0:frames * channels:channels]
+    out[1::2] = pcm[(1 if channels > 1 else 0):frames * channels:channels]
+    return to_bytes(out)
 
 
 def is_silent(chunk: bytes, threshold: int = SILENCE_PEAK) -> bool:
     """True if every sample is within +/-threshold (per-app capture sends near-zero noise when quiet)."""
     if not chunk:
         return True
-    pcm = np.frombuffer(chunk, dtype="<i2").astype(np.int32)
-    return int(np.abs(pcm).max()) <= threshold
+    pcm = samples(chunk)
+    return max(pcm) <= threshold and min(pcm) >= -threshold
+
+
+def samples(data: bytes) -> array:
+    """Little-endian int16 bytes as an array of ints (a trailing odd byte is dropped)."""
+    pcm = array("h", data[:len(data) // 2 * 2])
+    if sys.byteorder == "big":
+        pcm.byteswap()
+    return pcm
+
+
+def to_bytes(pcm: array) -> bytes:
+    if sys.byteorder == "big":
+        pcm = array("h", pcm)
+        pcm.byteswap()
+    return pcm.tobytes()
 
 
 class Rechunker:
