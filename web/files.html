@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0f1a14" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eef3f0" media="(prefers-color-scheme: light)">
+<title>Photos &amp; files · Wavelength</title>
+<style>
+  :root {
+    --bg: #0b0b0f; --bg-top: #143322; --surface: #181818; --surface-2: #242424;
+    --fg: #ffffff; --muted: #a7a7a7; --line: rgba(255,255,255,.08);
+    --accent: #1ed760; --accent-fg: #06130b; --accent-rgb: 30, 215, 96; --danger: #ff5a5f;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f4f6f5; --bg-top: #cfeedd; --surface: #ffffff; --surface-2: #eef1ef;
+      --fg: #0d0f0e; --muted: #5f6762; --line: rgba(0,0,0,.08);
+      --accent: #14a84b; --accent-fg: #ffffff; --accent-rgb: 20, 168, 75; --danger: #d93036;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; justify-content: center;
+    padding: max(20px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+    background: linear-gradient(180deg, var(--bg-top) 0, var(--bg) 380px) no-repeat, var(--bg);
+    color: var(--fg);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  main { width: 100%; max-width: 720px; }
+  button, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+  .brand { font-weight: 800; font-size: 17px; letter-spacing: -0.02em; color: var(--fg); text-decoration: none; }
+  .brand span { color: var(--accent); }
+  .who { font-size: 13px; color: var(--muted); }
+  h1 { margin: 0 0 4px; font-size: 28px; line-height: 1.15; font-weight: 800; letter-spacing: -0.025em; }
+  .lead { margin: 0 0 18px; color: var(--muted); }
+  .card { background: var(--surface); border-radius: 20px; padding: 18px; margin-bottom: 16px; box-shadow: 0 1px 0 var(--line) inset; }
+  label.field { display: block; font-size: 13px; font-weight: 700; color: var(--muted); margin: 0 0 6px; }
+  input[type=text] {
+    width: 100%; padding: 13px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2); margin-bottom: 14px;
+  }
+  #code { font: 700 26px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .2em; text-align: center; }
+  .btn {
+    display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 15px; border-radius: 999px;
+    border: 0; background: var(--accent); color: var(--accent-fg); font-weight: 800; font-size: 16px; cursor: pointer;
+  }
+  .btn.quiet { background: var(--surface-2); color: var(--fg); font-weight: 700; }
+  .btn:disabled { opacity: .5; }
+  .send { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
+  .send input { display: none; }
+  .msg { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
+  .msg.bad { color: var(--danger); }
+  .uploads { list-style: none; margin: 12px 0 0; padding: 0; }
+  .uploads li { font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .bar { height: 4px; border-radius: 4px; background: var(--surface-2); overflow: hidden; margin-top: 4px; }
+  .bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .chips { display: flex; gap: 6px; margin: 4px 0 12px; overflow-x: auto; }
+  .chips button { border: 0; border-radius: 999px; padding: 7px 14px; background: var(--surface-2); color: var(--muted); font-weight: 700; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  .chips button[aria-pressed=true] { background: rgba(var(--accent-rgb), .18); color: var(--accent); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; }
+  .tile {
+    position: relative; aspect-ratio: 1; border: 0; padding: 0; border-radius: 10px; overflow: hidden; background: var(--surface-2);
+    cursor: pointer; color: var(--muted);
+  }
+  .tile img, .tile video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+  .tile.video { background: #1c1c1e; }
+  .tile.video::after { content: "▶"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 28px; opacity: .85; pointer-events: none; }
+  .tile .badge { position: absolute; left: 6px; bottom: 6px; padding: 1px 7px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: 11px; font-weight: 700; }
+  .tile .doc { display: grid; place-items: center; height: 100%; padding: 8px; font-size: 12px; overflow-wrap: anywhere; text-align: center; }
+  .empty { color: var(--muted); font-size: 14px; }
+  .viewer { position: fixed; inset: 0; z-index: 10; background: rgba(0,0,0,.94); display: flex; flex-direction: column; }
+  .viewer .top { display: flex; align-items: center; gap: 10px; padding: max(12px, env(safe-area-inset-top)) 14px 10px; color: #fff; }
+  .viewer .top .name { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .viewer .top .meta { font-size: 12px; color: #bbb; font-weight: 400; }
+  .viewer .top a, .viewer .top button { color: #fff; background: rgba(255,255,255,.14); border: 0; border-radius: 999px; padding: 8px 14px; font-weight: 700; font-size: 14px; text-decoration: none; cursor: pointer; }
+  .viewer .body { flex: 1; min-height: 0; display: grid; place-items: center; padding: 0 0 max(12px, env(safe-area-inset-bottom)); }
+  .viewer img, .viewer video { max-width: 100%; max-height: 100%; }
+  footer { margin-top: 18px; font-size: 13px; color: var(--muted); text-align: center; }
+  footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <a class="brand" href="/">〰 <span>Wavelength</span></a>
+    <span class="who" id="who"></span>
+  </header>
+
+  <section id="pairView" hidden>
+    <h1>Pair this device</h1>
+    <p class="lead">Paired devices can send and browse photos, videos and files on the host.
+      You only do this once.</p>
+    <div class="card">
+      <form id="pairForm">
+        <label class="field" for="code">Code shown on the host's control page</label>
+        <input type="text" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123 456">
+        <label class="field" for="devName">Name this device</label>
+        <input type="text" id="devName" maxlength="24" placeholder="e.g. My iPhone">
+        <button type="submit" class="btn" id="pairBtn">Pair</button>
+        <p class="msg" id="pairMsg">On the host, open the control page and choose <strong>Pair a device</strong>.</p>
+      </form>
+    </div>
+  </section>
+
+  <section id="filesView" hidden>
+    <h1>Photos &amp; files</h1>
+    <p class="lead" id="lead">Everything in the shared folder on the host.</p>
+    <div class="card">
+      <div class="send">
+        <label class="btn" for="pickMedia">＋ Send photos &amp; videos</label>
+        <label class="btn quiet" for="pickFiles">Files</label>
+        <input type="file" id="pickMedia" accept="image/*,video/*" multiple>
+        <input type="file" id="pickFiles" multiple>
+      </div>
+      <ul class="uploads" id="uploads"></ul>
+      <p class="msg" id="sendMsg" hidden></p>
+    </div>
+    <div class="chips" role="group" aria-label="Show">
+      <button type="button" data-kind="all" aria-pressed="true">All</button>
+      <button type="button" data-kind="image" aria-pressed="false">Photos</button>
+      <button type="button" data-kind="video" aria-pressed="false">Videos</button>
+      <button type="button" data-kind="file" aria-pressed="false">Files</button>
+    </div>
+    <div class="grid" id="grid"></div>
+    <p class="empty" id="empty" hidden></p>
+  </section>
+
+  <footer><a href="/">← Back to listening</a></footer>
+</main>
+
+<div class="viewer" id="viewer" hidden role="dialog" aria-modal="true" aria-label="Preview">
+  <div class="top">
+    <div class="name"><span id="vName"></span><div class="meta" id="vMeta"></div></div>
+    <a id="vSave" href="#">Save</a>
+    <button type="button" id="vDelete" hidden>Delete</button>
+    <button type="button" id="vClose">Close</button>
+  </div>
+  <div class="body" id="vBody"></div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function size(b) {
+    return b < 1e6 ? Math.max(1, Math.round(b / 1e3)) + ' KB' : b < 1e9 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e9).toFixed(2) + ' GB';
+  }
+  function rawUrl(item) { return '/files/raw/' + item.path.split('/').map(encodeURIComponent).join('/'); }
+  function json(method, path, body) {
+    var init = { method: method, cache: 'no-store', headers: {} };
+    if (body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
+    return fetch(path, init).then(function (r) {
+      return r.text().then(function (t) {
+        var d = null;
+        try { d = t ? JSON.parse(t) : null; } catch (e) { d = null; }
+        if (!r.ok) throw new Error((d && d.error) || t || ('HTTP ' + r.status));
+        return d;
+      });
+    });
+  }
+
+  var me = null, items = [], filter = 'all', current = null;
+
+  function guessName() {
+    var ua = navigator.userAgent;
+    return /iPhone/.test(ua) ? 'My iPhone' : /iPad/.test(ua) ? 'My iPad' : /Android/.test(ua) ? 'My phone'
+         : /Mac/.test(ua) ? 'My Mac' : /Windows/.test(ua) ? 'My PC' : 'My device';
+  }
+
+  function start() {
+    json('GET', '/api/me').then(function (d) {
+      me = d;
+      if (d.paired) showFiles(); else showPair();
+    }, function () { showPair(); $('pairMsg').textContent = 'Can’t reach the host. Check you’re on the same Wi-Fi.'; });
+  }
+
+  // ---- pairing
+  function showPair() {
+    $('pairView').hidden = false;
+    $('filesView').hidden = true;
+    $('who').textContent = '';
+    var m = /pair=(\d{6})/.exec(location.hash);
+    if (m) {
+      $('code').value = m[1].slice(0, 3) + ' ' + m[1].slice(3);
+      history.replaceState(null, '', location.pathname);      // keep the code out of history and bookmarks
+    }
+    if (!$('devName').value) $('devName').value = guessName();
+    ($('code').value ? $('devName') : $('code')).focus();
+  }
+  $('pairForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    $('pairBtn').disabled = true;
+    $('pairMsg').className = 'msg';
+    $('pairMsg').textContent = 'Pairing…';
+    json('POST', '/api/pair', { code: $('code').value, name: $('devName').value.trim() }).then(function (d) {
+      me = { paired: true, host: false, device: d.device };
+      showFiles();
+    }, function (e) {
+      $('pairMsg').className = 'msg bad';
+      $('pairMsg').textContent = e.message;
+    }).then(function () { $('pairBtn').disabled = false; });
+  });
+
+  // ---- browsing
+  function showFiles() {
+    $('pairView').hidden = true;
+    $('filesView').hidden = false;
+    $('who').textContent = me.host ? 'On the host' : (me.device ? me.device.name : '');
+    load();
+  }
+  function load() {
+    return json('GET', '/api/files').then(function (d) {
+      items = d.items;
+      $('lead').textContent = 'Everything in “' + d.folder + '” on the host. Tap to view, play or save.';
+      render();
+    }, function (e) {
+      if (/Pair this device/.test(e.message)) { me = { paired: false }; showPair(); return; }   // unpaired by the host
+      $('empty').hidden = false;
+      $('empty').textContent = e.message;
+    });
+  }
+  function render() {
+    var grid = $('grid');
+    grid.textContent = '';
+    var shown = items.filter(function (i) { return filter === 'all' || i.kind === filter; });
+    shown.forEach(function (item) {
+      var tile = el('button', 'tile' + (item.kind === 'video' ? ' video' : ''));
+      tile.type = 'button';
+      tile.setAttribute('aria-label', item.name);
+      if (item.kind === 'image') {
+        var img = el('img');
+        img.loading = 'lazy'; img.decoding = 'async'; img.alt = ''; img.src = rawUrl(item);
+        img.onerror = function () { tile.textContent = ''; tile.appendChild(el('span', 'doc', item.name)); };
+        tile.appendChild(img);
+      } else if (item.kind === 'video') {
+        var v = el('video');
+        v.muted = true; v.playsInline = true; v.preload = 'metadata';
+        v.src = rawUrl(item) + '#t=0.1';                      // shows a frame on iPhones too
+        tile.appendChild(v);
+        tile.appendChild(el('span', 'badge', '▶ Video'));
+      } else {
+        tile.appendChild(el('span', 'doc', item.name));
+      }
+      tile.addEventListener('click', function () { open(item); });
+      grid.appendChild(tile);
+    });
+    $('empty').hidden = !!shown.length;
+    $('empty').textContent = items.length ? 'Nothing of this kind yet.' : 'Nothing shared yet. Send something from this device, or put files in the shared folder on the host.';
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.chips button'), function (b) {
+    b.addEventListener('click', function () {
+      filter = b.getAttribute('data-kind');
+      Array.prototype.forEach.call(document.querySelectorAll('.chips button'), function (o) { o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); });
+      render();
+    });
+  });
+
+  // ---- viewer
+  function mine(item) {
+    if (me.host) return true;
+    return me.device && item.from === me.device.name;
+  }
+  function open(item) {
+    current = item;
+    var body = $('vBody');
+    body.textContent = '';
+    $('vName').textContent = item.name;
+    $('vMeta').textContent = size(item.size) + (item.from ? ' · from ' + item.from : '') + ' · ' + new Date(item.modified * 1000).toLocaleString();
+    $('vSave').href = rawUrl(item) + '?download=1';
+    $('vDelete').hidden = !mine(item);
+    if (item.kind === 'image') {
+      var img = el('img'); img.alt = item.name; img.src = rawUrl(item); body.appendChild(img);
+    } else if (item.kind === 'video') {
+      var v = el('video'); v.controls = true; v.playsInline = true; v.autoplay = true; v.src = rawUrl(item);
+      v.onerror = function () { body.appendChild(el('p', 'msg', 'This browser can’t play this video. Tap Save to download it.')); };
+      body.appendChild(v);
+    } else {
+      body.appendChild(el('p', 'msg', 'Tap Save to download ' + item.name + '.'));
+    }
+    $('viewer').hidden = false;
+  }
+  function close() {
+    $('viewer').hidden = true;
+    $('vBody').textContent = '';          // stops a playing video
+    current = null;
+  }
+  $('vClose').addEventListener('click', close);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('viewer').hidden) close(); });
+  $('vDelete').addEventListener('click', function () {
+    if (!current) return;
+    var item = current;
+    $('vDelete').disabled = true;
+    json('DELETE', '/api/files/' + item.path.split('/').map(encodeURIComponent).join('/')).then(function () {
+      close();
+      return load();
+    }, function (e) { $('vMeta').textContent = e.message; }).then(function () { $('vDelete').disabled = false; });
+  });
+
+  // ---- sending: one request per file, so each shows its own progress and a failure doesn't lose the rest
+  function send(files) {
+    var list = Array.prototype.slice.call(files);
+    if (!list.length) return;
+    $('sendMsg').hidden = true;
+    var done = 0, failed = 0;
+    function next(i) {
+      if (i >= list.length) {
+        $('sendMsg').hidden = false;
+        $('sendMsg').className = failed ? 'msg bad' : 'msg';
+        $('sendMsg').textContent = failed ? (done + ' sent, ' + failed + ' didn’t. Try those again.') : '✓ Sent ' + done + (done === 1 ? ' item' : ' items') + ' to the host.';
+        load();
+        return;
+      }
+      var f = list[i], li = el('li', '', f.name + ' · ' + size(f.size)), bar = el('div', 'bar'), fill = el('span');
+      bar.appendChild(fill); li.appendChild(bar); $('uploads').appendChild(li);
+      var form = new FormData();
+      form.append('file', f, f.name);
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/files');
+      xhr.upload.onprogress = function (e) { if (e.lengthComputable) fill.style.width = (e.loaded / e.total * 100).toFixed(0) + '%'; };
+      xhr.onload = function () {
+        if (xhr.status === 201) { done++; fill.style.width = '100%'; setTimeout(function () { li.remove(); }, 1500); }
+        else {
+          failed++;
+          var err = '';
+          try { err = JSON.parse(xhr.responseText).error; } catch (e) { err = xhr.responseText; }
+          li.textContent = '✗ ' + f.name + ': ' + (err || 'failed');
+        }
+        next(i + 1);
+      };
+      xhr.onerror = function () { failed++; li.textContent = '✗ ' + f.name + ': lost the connection'; next(i + 1); };
+      xhr.send(form);
+    }
+    next(0);
+  }
+  $('pickMedia').addEventListener('change', function () { send(this.files); this.value = ''; });
+  $('pickFiles').addEventListener('change', function () { send(this.files); this.value = ''; });
+
+  start();
+})();
+</script>
+</body>
+</html>

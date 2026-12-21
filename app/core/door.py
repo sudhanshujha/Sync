@@ -92,11 +92,13 @@ class Door(Service):
     name = "door"
     trust = LOCAL            # no streams; only its HTTP routes are used
 
-    def __init__(self, mode="ask", now=time.time):
+    def __init__(self, mode="ask", now=time.time, home=None):
+        """home: (request) -> True for the host's own paired devices, which are always in."""
         if mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}")
         self.mode = mode
         self.now = now
+        self.home = home
         self._by_token = {}          # sha256(pass) -> Visitor
         self._by_id = {}
         self._last_knock = {}        # ip -> time
@@ -108,7 +110,7 @@ class Door(Service):
         return self._by_token.get(_hash(token)) if token else None
 
     def admits(self, request) -> bool:
-        if is_local(request) or self.mode == "open":
+        if is_local(request) or self.mode == "open" or (self.home is not None and self.home(request)):
             return True
         visitor = self.visitor_for(request)
         return visitor is not None and visitor.status == "admitted"

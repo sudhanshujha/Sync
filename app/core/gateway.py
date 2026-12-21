@@ -70,6 +70,9 @@ async def api_state(request):
 
 
 def trust_for(request):
+    pairing = request.app[SERVICES].get("pairing")
+    if pairing is not None:
+        return pairing.trust_for(request)
     return LOCAL if is_local(request) else GUEST
 
 
