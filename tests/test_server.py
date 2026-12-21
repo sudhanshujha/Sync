@@ -258,3 +258,12 @@ def test_allowed_hosts():
     assert {"localhost", "127.0.0.1", "::1", "192.168.1.23", "my-pc", "my-pc.local"} <= names
     assert host_name("[::1]:8765") == "::1" and host_name("EXAMPLE.com") == "example.com"
     assert host_name("") == "" and host_name("[bad") == ""
+
+
+def test_local_name():
+    from app.server import local_name
+    assert local_name("BHOOMI-LAPTOP") == "bhoomi-laptop.local"
+    assert local_name("my-pc.lan") == "my-pc.local"
+    assert local_name("DESKTOP-4F7K2Q") == "desktop-4f7k2q.local"
+    for bad in ("", "My PC", "pc_with_underscore", "-dash", "dash-", "café", "a" * 64):
+        assert local_name(bad) == "", bad

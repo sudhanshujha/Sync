@@ -295,6 +295,7 @@
   var auto = load('auto', true) !== false;
   var rolePref = String(load('role', 'auto'));
   var channelId = String(load('channel', '') || '');
+  var pcName = String(load('pc', '') || '');   // the PC's name, remembered so we can show it before we connect
   volume = isFinite(volume) ? clamp(volume, 0, MAX_VOLUME) : 1;
   delayMs = isFinite(delayMs) ? clamp(Math.round(delayMs), MIN_DELAY, MAX_DELAY) : 120;
   trimMs = isFinite(trimMs) ? clamp(Math.round(trimMs), MIN_TRIM, MAX_TRIM) : 0;
@@ -314,6 +315,8 @@
   var syncErr = 0;           // smoothed scheduling error (ms); positive = playing late
   var pending = [];          // scheduled sources that may need stopping on a hard reset
   var statsTimer = null, rafId = 0;
+  var offlineSince = 0;      // nowMs() when we started trying to reach the PC (0 = connected or stopped)
+  var GIVE_UP_HINT_MS = 10000;
 
   // ---------------------------------------------------------------- UI
   function setFill(input) {
@@ -355,9 +358,29 @@
     ui.roleValue.textContent = listening ? (ROLE_LABELS[role] || '') : '';
   }
 
-  function setStatus(text, playing) {
+  // "BHOOMI-LAPTOP" -> "Bhoomi Laptop", "DESKTOP-4F7K2Q" -> "Desktop 4F7K2Q". Names with mixed case keep it.
+  function friendlyName(name) {
+    name = String(name || '').replace(/\.local\.?$/i, '');
+    if (!name) return 'the PC';
+    var shouting = name === name.toUpperCase();
+    return name.split(/[-_\s]+/).filter(Boolean).map(function (w) {
+      if (!shouting || /\d/.test(w)) return w;
+      return w.charAt(0) + w.slice(1).toLowerCase();
+    }).join(' ');
+  }
+
+  // text: a word or two for the pill at the top. hint: a sentence that says what to do, shown under the
+  // title in place of the usual "Streaming from …" line.
+  var hintText = '', sourceText = '';
+  function setStatus(text, playing, hint) {
     if (ui.status.textContent !== text) ui.status.textContent = text;
     ui.status.className = playing ? 'playing' : '';
+    hintText = hint || '';
+    showSource();
+  }
+  function showSource() {
+    var text = hintText || sourceText;
+    if (ui.source.textContent !== text) ui.source.textContent = text;
   }
 
   function channelName(id) {
@@ -367,12 +390,17 @@
 
   function updateHeader() {
     var name = channelName(channelId) || (channels.length ? channels[0].name : '');
-    var title = channels.length > 1 ? name : (fmt && fmt.name) || name;
+    var pc = pcName ? friendlyName(pcName) : '';
+    var title = channels.length > 1 ? name : pc || name;
     ui.title.textContent = title || 'This PC';
-    if (!fmt || !fmt.name) return;
-    var shown = channels.length > 1 ? channelName(channelId) : '';
-    ui.source.textContent = 'Streaming ' + (shown ? shown + ' ' : '') + 'from ' + fmt.name;
-    document.title = (shown ? shown + ' – ' : '') + fmt.name + ' – Wavelength';
+    if (!fmt || !pc) {
+      sourceText = pc ? 'Tap play to hear ' + pc : 'Tap play to hear this PC’s sound';
+    } else {
+      var shown = channels.length > 1 ? channelName(channelId) : '';
+      sourceText = 'Streaming ' + (shown ? shown + ' ' : '') + 'from ' + pc;
+      document.title = (shown ? shown + ' – ' : '') + pc + ' – Wavelength';
+    }
+    showSource();
   }
 
   function renderChannels(list) {
@@ -494,7 +522,8 @@
       closeAudio();
       listening = false;
       updateButton();
-      setStatus('Can’t play audio: ' + (e && e.message ? e.message : e));
+      setStatus('Can’t play', false, 'This browser couldn’t start the sound (' + (e && e.message ? e.message : e) +
+                ').');
       return;
     }
     viz.bands = null;            // recompute for this sample rate
@@ -512,8 +541,10 @@
     clearInterval(statsTimer);
     if (ws) { var s = ws; ws = null; try { s.close(); } catch (e) { /* ignore */ } }
     connState = 'idle';
+    offlineSince = 0;
     closeAudio();
     fmt = null; pending = []; channelDelay = 0;
+    updateHeader();
     ui.stats.innerHTML = '&nbsp;';
     updateButton();
     showRole();
@@ -630,6 +661,7 @@
     clearTimeout(reconnectTimer);
     clearTimeout(pingTimer);
     if (connState !== 'connecting') connState = connState === 'idle' ? 'connecting' : 'reconnecting';
+    if (!offlineSince) offlineSince = nowMs();
     clockSamples = []; clockOffset = null; clockRtt = 0; syncErr = 0;
     tick();
     var sock;
@@ -645,6 +677,7 @@
     sock.onopen = function () {
       if (ws !== sock) return;
       connState = 'open';
+      offlineSince = 0;
       sendPrefs();
       startPings(sock);
       tick();
@@ -728,6 +761,7 @@
     var rate = Number(msg.rate), channelsCount = Number(msg.channels) || 2;
     if (!(rate >= 3000 && rate <= 768000)) return;
     fmt = { rate: rate, channels: channelsCount, name: String(msg.name || '') };
+    if (fmt.name && fmt.name !== pcName) { pcName = fmt.name; save('pc', pcName); }
     nextTime = 0;        // start fresh in the new format
     lastArrival = 0;     // and don't count that as an underrun
     if (msg.channel && msg.channel.id) {
@@ -743,13 +777,16 @@
     if (!listening) return;
     var now = nowMs();
     var receiving = lastArrival && now - lastArrival < SILENCE_GAP_MS;
-    if (connState === 'connecting') setStatus('Connecting…');
-    else if (connState === 'reconnecting') setStatus('Reconnecting…');
-    else if (ctx && ctx.state !== 'running') setStatus('Paused by the device – tap to resume');
-    else if (receiving && clockOffset === null) setStatus('Syncing…');
-    else if (receiving && now - lastLate < 600) setStatus('Catching up…');
+    var pc = friendlyName(pcName);
+    var stuck = offlineSince && now - offlineSince > GIVE_UP_HINT_MS;
+    if (stuck) setStatus('Can’t connect', false, 'Can’t reach ' + pc + '. Check that Wavelength is open on it ' +
+                                                 'and this device is on the same Wi-Fi.');
+    else if (connState === 'connecting') setStatus('Connecting…', false, 'Looking for ' + pc + '…');
+    else if (connState === 'reconnecting') setStatus('Reconnecting…', false, 'Lost ' + pc + ' for a moment. Trying again…');
+    else if (ctx && ctx.state !== 'running') setStatus('Paused', false, 'Your device paused the sound. Tap the wave to continue.');
+    else if (receiving && clockOffset === null) setStatus('Starting…');
     else if (receiving) setStatus('Playing' + (role !== 'both' ? ' · ' + ROLE_LABELS[role] : ''), true);
-    else setStatus('Waiting for sound…');
+    else setStatus('Ready', false, 'Connected. Play something on ' + pc + ' and it will play here.');
     showRole();
 
     if (!ctx) return;
@@ -901,7 +938,7 @@
     else if (scheme.addListener) scheme.addListener(onScheme);
   }
 
-  showVolume(); showDelay(); showTrim(); showRole(); updateButton(); ui.auto.checked = auto;
+  showVolume(); showDelay(); showTrim(); showRole(); updateButton(); updateHeader(); ui.auto.checked = auto;
   rafId = requestAnimationFrame(frame);
 
   // For automated tests.
