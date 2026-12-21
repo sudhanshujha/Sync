@@ -1892,7 +1892,9 @@
       card.hidden = !(d && d.on);
       if (d && d.on) {
         document.getElementById('movieTitle').textContent = d.title;
-        document.getElementById('movieSub').textContent = d.playing ? 'Playing now · join in at the same moment' : 'Starting soon · the host has it paused';
+        document.getElementById('movieSub').textContent = d.kind === 'elsewhere'
+          ? 'On ' + d.app + ' · open this for the countdown and clock'
+          : d.playing ? 'Playing now · join in at the same moment' : 'Starting soon · the host has it paused';
       }
     }).catch(function () {});
   }

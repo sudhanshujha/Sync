@@ -147,7 +147,11 @@
   #cmdList .act[aria-selected=true] { background: rgba(var(--accent-rgb), .16); }
   #cmdList .none { padding: 16px 12px; color: var(--muted); }
   .cmd-foot { margin: 0; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
-  #watchPick { flex: 1; min-width: 0; }
+  #watchPick, #watchYt, #watchAppTitle { flex: 1; min-width: 0; }
+  .watch-from { margin: 0 0 12px; }
+  #watchAppAt { width: 96px; flex: none; }
+  .watch-pane[hidden] { display: none; }
+  .watch-pane .note { margin: 8px 0 0; }
   .watch-now { margin: 0 0 12px; font-size: 16px; }
   .link-btn { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
   a.btn-link { display: inline-block; font-size: 14px; font-weight: 600; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); text-decoration: none; }
@@ -292,15 +296,45 @@
 
   <h2>Watch together</h2>
   <div class="card" id="watchCard">
-    <p class="note" style="margin:0 0 12px">Play a video from the home drive on every phone and screen in the party, all at the
-      same moment. Guests tap <strong>Watch</strong> on their page; a projector or TV opens <strong id="watchUrl">/watch</strong>.</p>
-    <div id="watchPickRow" class="row-btns">
-      <select id="watchPick" aria-label="Video to play"></select>
-      <button type="button" class="primary" id="watchStart">Start</button>
+    <p class="note" style="margin:0 0 12px">Play something on every phone and screen in the party, all at the same moment.
+      Guests tap <strong>Watch</strong> on their page; a projector or TV opens <strong id="watchUrl">/watch</strong>.</p>
+    <div id="watchChoose">
+      <div class="seg watch-from" role="tablist" aria-label="Where it's from">
+        <button type="button" role="tab" data-from="youtube" aria-checked="true">YouTube</button>
+        <button type="button" role="tab" data-from="drive" aria-checked="false">Home drive</button>
+        <button type="button" role="tab" data-from="app" aria-checked="false">Netflix &amp; other apps</button>
+      </div>
+      <div class="watch-pane" data-from="youtube">
+        <div class="row-btns">
+          <input id="watchYt" type="url" inputmode="url" placeholder="Paste a YouTube link" aria-label="YouTube link">
+          <button type="button" class="primary" id="watchYtStart">Start</button>
+        </div>
+        <p class="note">Every screen plays it from YouTube, in step. They need the internet as well as the Wi-Fi.</p>
+      </div>
+      <div class="watch-pane" data-from="drive" hidden>
+        <div id="watchPickRow" class="row-btns">
+          <select id="watchPick" aria-label="Video to play"></select>
+          <button type="button" class="primary" id="watchStart">Start</button>
+        </div>
+        <p class="note" id="watchEmpty" hidden>No videos yet. Put a movie (.mp4 works everywhere) in the shared folder, then
+          <button type="button" class="link-btn" id="watchRefresh">look again</button>.
+          <button type="button" class="link-btn" id="watchFolder">Open shared folder</button></p>
+      </div>
+      <div class="watch-pane" data-from="app" hidden>
+        <div class="row-btns">
+          <select id="watchApp" aria-label="Which app">
+            <option>Netflix</option><option>Prime Video</option><option>Disney+ Hotstar</option>
+            <option>JioCinema</option><option>Apple TV+</option><option>Another app</option>
+          </select>
+          <input id="watchAppTitle" maxlength="100" placeholder="What you're watching, e.g. Stranger Things S4 E1" aria-label="What you're watching">
+          <input id="watchAppAt" class="at" inputmode="numeric" maxlength="8" placeholder="From 0:00" aria-label="Start from, like 42:10">
+          <button type="button" class="primary" id="watchAppStart">Start</button>
+        </div>
+        <p class="note">These apps don't let any web page play or steer them, so each person plays it in their own app,
+          on their own account. Wavelength gives everyone the same countdown to press play together, the same
+          clock to check against, and tells everyone when you pause.</p>
+      </div>
     </div>
-    <p class="note" id="watchEmpty" hidden>No videos yet. Put a movie (.mp4 works everywhere) in the shared folder, then
-      <button type="button" class="link-btn" id="watchRefresh">look again</button>.
-      <button type="button" class="link-btn" id="watchFolder">Open shared folder</button></p>
     <div id="watchOn" hidden>
       <p class="watch-now"><span aria-hidden="true">🎬</span> <strong id="watchTitle"></strong><br><span class="note" id="watchStatus"></span></p>
       <div class="row-btns">
@@ -371,6 +405,26 @@
       <a class="btn-link" href="/files" target="_blank" rel="noopener">Home drive page</a>
     </div>
     <p class="note" id="folderNote"></p>
+  </div>
+
+  <h2>Phone remote</h2>
+  <div class="card" id="remoteCard">
+    <label class="switch">
+      <span><strong>Use my phone as this laptop's mouse, keyboard and remote</strong><br>
+        <span class="note">Touchpad, typing and voice typing, play/pause and volume, from your own paired phone. Party
+          guests never can. It turns off again when Wavelength stops.</span></span>
+      <input type="checkbox" id="remoteOn">
+    </label>
+    <p class="note" id="remoteNote" aria-live="polite"></p>
+    <div class="pair-box on" id="remoteBox" hidden>
+      <img id="remoteQr" alt="QR code to open the phone remote">
+      <div class="pair-steps">
+        <ol>
+          <li>On your paired phone, scan this, or open <strong id="remoteUrl"></strong>.</li>
+          <li>Tip: on iPhone tap Share → <strong>Add to Home Screen</strong> to keep it one tap away.</li>
+        </ol>
+      </div>
+    </div>
   </div>
 
   <h2>This laptop</h2>
@@ -957,6 +1011,15 @@
       add('Movie', '⏪', 'Back 10 seconds', function () { $('watchBack').click(); });
       add('Movie', '⏹️', 'Stop the movie', function () { $('watchStop').click(); });
     } else {
+      add('Devices', '🎮', remote && remote.enabled ? 'Turn off the phone remote' : 'Use my phone as a mouse and keyboard', function () {
+        api('POST', '/api/remote', { enabled: !(remote && remote.enabled) }).then(function (r) { renderRemote(r); go('setup', 'remoteCard')(); });
+      }, 'touchpad, typing, voice');
+      add('Movie', '▶️', 'Watch a YouTube video together', function () {
+        go('party', 'watchCard')(); document.querySelector('.watch-from button[data-from=youtube]').click(); setTimeout(function () { $('watchYt').focus(); }, 300);
+      }, 'paste a link');
+      add('Movie', '🍿', 'Watch Netflix or another app together', function () {
+        go('party', 'watchCard')(); document.querySelector('.watch-from button[data-from=app]').click(); setTimeout(function () { $('watchAppTitle').focus(); }, 300);
+      }, 'shared countdown');
       (watchVideos || []).slice(0, 8).forEach(function (v) {
         add('Movie', '🎬', 'Start ' + v.name.replace(/\.[^.]+$/, ''), function () { watchAction('start', { path: v.path }).then(function () { go('party', 'watchCard')(); }); }, 'for everyone');
       });
@@ -1057,19 +1120,23 @@
   }
   function watchWhere() {
     if (!watch || !watch.on) return 0;
-    var t = watch.playing ? watch.position + (Date.now() / 1000 - watch.at) : watch.position;  // same machine: same clock
+    var now = Date.now() / 1000;                                                      // same machine: same clock
+    var t = watch.playing && now >= watch.at ? watch.position + (now - watch.at) : watch.position;
     return watch.duration ? Math.min(t, watch.duration) : t;
   }
   function renderWatch() {
     var on = !!(watch && watch.on);
     $('watchOn').hidden = !on;
-    $('watchPickRow').hidden = on || !(watchVideos && watchVideos.length);
-    $('watchEmpty').hidden = on || !watchVideos || watchVideos.length > 0;
+    $('watchChoose').hidden = on;
+    $('watchPickRow').hidden = !(watchVideos && watchVideos.length);
+    $('watchEmpty').hidden = !watchVideos || watchVideos.length > 0;
     if (!on) return;
-    $('watchTitle').textContent = watch.title;
-    $('watchPlay').textContent = watch.playing ? 'Pause for everyone' : 'Play for everyone';
+    var other = watch.kind === 'elsewhere';
+    $('watchTitle').textContent = watch.title + (watch.kind === 'youtube' ? ' · YouTube' : other ? ' · ' + watch.app : '');
+    $('watchPlay').textContent = watch.playing ? 'Pause for everyone' : (other ? 'Count down 5 s, then play' : 'Play for everyone');
     var n = (watch.watching || []).length;
-    $('watchStatus').textContent = (watch.playing ? 'Playing · ' : 'Paused · ') + fmtTime(watchWhere()) +
+    var counting = watch.playing && watch.at > Date.now() / 1000;
+    $('watchStatus').textContent = (counting ? 'Counting down · ' : watch.playing ? 'Playing · ' : 'Paused · ') + fmtTime(watchWhere()) +
       (watch.duration ? ' of ' + fmtTime(watch.duration) : '') + ' · ' +
       (n ? n + (n === 1 ? ' screen' : ' screens') + ' watching' : 'no screens yet: guests tap Watch');
   }
@@ -1079,7 +1146,31 @@
   $('watchStart').addEventListener('click', function () {
     if ($('watchPick').value) watchAction('start', { path: $('watchPick').value });
   });
-  $('watchPlay').addEventListener('click', function () { watchAction(watch && watch.playing ? 'pause' : 'play'); });
+  $('watchPlay').addEventListener('click', function () {
+    if (watch && watch.playing) watchAction('pause');
+    else watchAction('play', { countdown: watch && watch.kind === 'elsewhere' ? 5 : 0 });
+  });
+  document.querySelector('.watch-from').addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('button[data-from]');
+    if (!b) return;
+    var from = b.getAttribute('data-from');
+    Array.prototype.forEach.call(document.querySelectorAll('.watch-from button'), function (o) { o.setAttribute('aria-checked', o === b ? 'true' : 'false'); });
+    Array.prototype.forEach.call(document.querySelectorAll('.watch-pane'), function (p) { p.hidden = p.getAttribute('data-from') !== from; });
+  });
+  function startYt() { if ($('watchYt').value.trim()) watchAction('start', { youtube: $('watchYt').value.trim() }).then(function () { if (watch && watch.on) $('watchYt').value = ''; }); }
+  $('watchYtStart').addEventListener('click', startYt);
+  $('watchYt').addEventListener('keydown', function (e) { if (e.key === 'Enter') startYt(); });
+  function parseAt(text) {                     // "42:10", "1:02:03" or "90" (seconds)
+    var parts = String(text || '').trim().split(':').map(Number);
+    if (!parts.length || parts.some(isNaN)) return 0;
+    return parts.reduce(function (t, n) { return t * 60 + n; }, 0);
+  }
+  $('watchAppStart').addEventListener('click', function () {
+    var at = parseAt($('watchAppAt').value);
+    watchAction('start', { app: $('watchApp').value, title: $('watchAppTitle').value }).then(function () {
+      if (at > 0 && watch && watch.on) return watchAction('seek', { position: at });
+    });
+  });
   $('watchBack').addEventListener('click', function () { watchAction('seek', { position: Math.max(0, watchWhere() - 10) }); });
   $('watchStop').addEventListener('click', function () { watchAction('stop'); });
   $('watchRefresh').addEventListener('click', loadWatchVideos);
@@ -1087,6 +1178,31 @@
   loadWatchVideos();
   refreshWatch();
   setInterval(refreshWatch, 2000);
+
+  // ---- phone remote
+  var remote = null;
+  function renderRemote(r) {
+    remote = r;
+    $('remoteOn').checked = r.enabled;
+    $('remoteOn').disabled = !r.available;
+    var note = !r.available ? r.how
+      : r.enabled && !r.allowed ? '⚠️ One more step. ' + r.how
+      : r.enabled ? (r.using.length ? '● In use by ' + r.using.join(', ') + '.' : 'On. Nobody is using it yet.')
+      : '';
+    $('remoteNote').textContent = note;
+    $('remoteBox').hidden = !r.enabled || !r.allowed;
+    if (!$('remoteBox').hidden && !$('remoteQr').getAttribute('src')) {
+      var url = shareBase() + '/remote';
+      $('remoteUrl').textContent = url.replace(/^https?:\/\//, '');
+      $('remoteQr').src = '/api/qr.svg?text=' + encodeURIComponent(url);
+    }
+  }
+  function refreshRemote() { api('GET', '/api/remote').then(renderRemote).catch(function () {}); }
+  $('remoteOn').addEventListener('change', function () {
+    api('POST', '/api/remote', { enabled: $('remoteOn').checked }).then(renderRemote);
+  });
+  refreshRemote();
+  setInterval(refreshRemote, 3000);
 
   // The join code, for a laptop that can't scan the QR code. Shown only while guests have to knock.
   function renderJoinCode(d) {

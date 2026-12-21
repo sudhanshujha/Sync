@@ -113,3 +113,25 @@ def test_two_screens_watch_in_step(server, browser):
         page.wait_for_selector("#empty", state="visible", timeout=4000)
         page.close()
     assert errors == [[], []]
+
+
+def test_netflix_style_countdown_and_clock(server, browser):
+    """Netflix and the like can't be steered by a page: everyone gets the same countdown, GO and clock instead."""
+    post(server + "/api/watch/start", {"app": "Netflix", "title": "Stranger Things S4 E1"})
+    post(server + "/api/watch/seek", {"position": 2530})
+    page = browser.new_page()
+    errors = watch_errors(page)
+    page.goto(server + "/watch")
+    page.wait_for_function("document.getElementById('eSay').textContent === 'Get ready'")
+    assert page.inner_text("#eClock") == "42:10" and page.is_hidden("#tap")      # nothing to tap: it plays elsewhere
+    post(server + "/api/watch/play", {"countdown": 3})
+    page.wait_for_function("document.getElementById('eSay').textContent === 'Press play on GO'", timeout=3000)
+    assert page.inner_text("#eClock") in ("3", "2")
+    page.wait_for_function("document.getElementById('eClock').textContent === 'GO'", timeout=5000)
+    page.wait_for_function("document.getElementById('eClock').textContent === '42:12'", timeout=5000)
+    post(server + "/api/watch/pause")
+    page.wait_for_function("document.getElementById('eSay').textContent === 'Paused · pause yours too'", timeout=3000)
+    post(server + "/api/watch/stop")
+    page.wait_for_selector("#empty", state="visible", timeout=4000)
+    page.close()
+    assert errors == []

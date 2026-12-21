@@ -34,6 +34,7 @@ from app.services.files.service import FilesService
 from app.services.requests.service import RequestsService
 from app.services.chat.service import ChatService
 from app.services.watch.service import WatchService
+from app.services.remote.service import RecordingInput, RemoteService
 from app.services.system.service import SystemService
 
 DEFAULT_PORT = 8765
@@ -141,7 +142,8 @@ async def run(args):
     services = ServiceRegistry([AudioService(manager, speaker, list_sources), SystemService(loop, registry),
                                 door, pairing, (files := FilesService(pairing, args.share_dir, door)),
                                  RequestsService(door, pairing), ChatService(door, pairing),
-                                 WatchService(door, pairing, files)])
+                                 WatchService(door, pairing, files),
+                                 RemoteService(pairing, RecordingInput() if test else "auto")])
     urls = [f"http://{ip}:{args.port}" for ip in lan_ips()]
     mdns = "" if getattr(args, "no_name_url", False) else local_name(socket.gethostname())   # phones don't answer .local
     name_url = f"http://{mdns}:{args.port}" if mdns else ""
