@@ -60,6 +60,18 @@
   .uploads li { font-size: 13px; color: var(--muted); margin-top: 6px; }
   .bar { height: 4px; border-radius: 4px; background: var(--surface-2); overflow: hidden; margin-top: 4px; }
   .bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .find input { width: 100%; padding: 12px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); font: inherit; }
+  .found { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+  .found button { width: 100%; display: flex; gap: 12px; align-items: center; text-align: left; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); font: inherit; cursor: pointer; }
+  .found img { width: 52px; height: 52px; object-fit: cover; border-radius: 10px; flex: none; background: var(--surface-2); }
+  .found .icon { width: 52px; height: 52px; border-radius: 10px; flex: none; display: flex; align-items: center; justify-content: center; font-size: 24px; background: var(--surface-2); }
+  .found .txt { min-width: 0; display: grid; gap: 2px; }
+  .found strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .found .where, .found .snip { font-size: 13px; color: var(--muted); }
+  .found .snip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .viewer pre.text { margin: 0; padding: 16px; max-height: 100%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.5 ui-monospace, Menlo, monospace; background: var(--surface); border-radius: 12px; width: min(900px, 100%); }
+  .found mark { background: rgba(var(--accent-rgb), .3); color: inherit; border-radius: 3px; }
+  body.finding .chips, body.finding #grid, body.finding #more, body.finding #empty { display: none !important; }
   .chips { display: flex; gap: 6px; margin: 4px 0 12px; overflow-x: auto; }
   .chips button { border: 0; border-radius: 999px; padding: 7px 14px; background: var(--surface-2); color: var(--muted); font-weight: 700; font-size: 13px; cursor: pointer; white-space: nowrap; }
   .chips button[aria-pressed=true] { background: rgba(var(--accent-rgb), .18); color: var(--accent); }
@@ -150,6 +162,9 @@
       <ul class="uploads" id="uploads"></ul>
       <p class="msg" id="sendMsg" hidden></p>
     </div>
+    <div class="find"><input type="search" id="find" placeholder="Find anything: a name, or words inside a file" aria-label="Find on the drive" autocomplete="off" enterkeyhint="search"></div>
+    <ul class="found" id="found" hidden></ul>
+    <p class="empty" id="foundNote" hidden></p>
     <div class="chips" role="group" aria-label="Show">
       <button type="button" data-kind="all" aria-pressed="true">All</button>
       <button type="button" data-kind="image" aria-pressed="false">Photos</button>
@@ -167,6 +182,7 @@
 <div class="viewer" id="viewer" hidden role="dialog" aria-modal="true" aria-label="Preview">
   <div class="top">
     <div class="name"><span id="vName"></span><div class="meta" id="vMeta"></div></div>
+    <button type="button" id="vShare">Share with the party</button>
     <a id="vSave" href="#">Save</a>
     <button type="button" id="vDelete" hidden>Delete</button>
     <button type="button" id="vClose">Close</button>
@@ -283,6 +299,93 @@
   function monthOf(item) {
     return new Date(item.modified * 1000).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   }
+  // A video with no thumbnail yet: play it silently off screen, grab a frame a second in, show it and send it to
+  // the host, which keeps it for every device. One video at a time, so a big drive doesn't flood the Wi-Fi.
+  var grabQueue = [], grabbing = false;
+  function grabFrame(item, img) { grabQueue.push([item, img]); nextGrab(); }
+  function nextGrab() {
+    if (grabbing || !grabQueue.length) return;
+    grabbing = true;
+    var job = grabQueue.shift(), item = job[0], img = job[1];
+    var v = document.createElement('video'), done = false;
+    v.muted = true; v.playsInline = true; v.preload = 'auto'; v.crossOrigin = 'anonymous';
+    function finish() {
+      if (done) return;
+      done = true; clearTimeout(timer);
+      v.removeAttribute('src'); v.load();
+      grabbing = false; nextGrab();
+    }
+    var timer = setTimeout(finish, 15000);
+    v.addEventListener('loadedmetadata', function () {
+      v.currentTime = Math.min(1, (isFinite(v.duration) ? v.duration : 2) / 3);
+    });
+    v.addEventListener('seeked', function () {
+      try {
+        var w = 360, h = Math.round(w * (v.videoHeight || 9) / (v.videoWidth || 16));
+        var c = document.createElement('canvas'); c.width = w; c.height = h;
+        c.getContext('2d').drawImage(v, 0, 0, w, h);
+        c.toBlob(function (blob) {
+          if (blob) {
+            img.src = URL.createObjectURL(blob);
+            fetch(thumbUrl(item), { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob }).catch(function () {});
+          }
+          finish();
+        }, 'image/jpeg', 0.76);
+      } catch (e) { finish(); }
+    });
+    v.addEventListener('error', finish);
+    v.src = rawUrl(item);
+  }
+
+  // ---- find anything
+  var findTimer = null, findSeq = 0;
+  function markWords(parent, text, words) {
+    var low = text.toLowerCase(), i = 0;
+    while (i < text.length) {
+      var next = -1, w = '';
+      words.forEach(function (x) { var j = low.indexOf(x, i); if (j >= 0 && (next < 0 || j < next)) { next = j; w = x; } });
+      if (next < 0) { parent.appendChild(document.createTextNode(text.slice(i))); break; }
+      parent.appendChild(document.createTextNode(text.slice(i, next)));
+      parent.appendChild(el('mark', '', text.slice(next, next + w.length)));
+      i = next + w.length;
+    }
+  }
+  function find(q) {
+    var seq = ++findSeq, words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    document.body.classList.toggle('finding', !!words.length);
+    $('found').hidden = $('foundNote').hidden = !words.length;
+    if (!words.length) return;
+    json('GET', '/api/files/search?q=' + encodeURIComponent(q)).then(function (d) {
+      if (seq !== findSeq) return;                       // a newer search is on its way
+      var ul = $('found'); ul.textContent = '';
+      d.results.forEach(function (item) {
+        var li = el('li'), b = el('button');
+        b.type = 'button';
+        if (item.kind === 'image' || item.kind === 'video') {
+          var img = el('img'); img.alt = ''; img.loading = 'lazy'; img.src = thumbUrl(item);
+          img.onerror = function () { img.replaceWith(el('span', 'icon', item.kind === 'video' ? '🎬' : '🖼️')); };
+          b.appendChild(img);
+        } else b.appendChild(el('span', 'icon', '📄'));
+        var t = el('span', 'txt'), name = el('strong');
+        markWords(name, item.name, words); t.appendChild(name);
+        t.appendChild(el('span', 'where', (item.from ? 'From ' + item.from + ' · ' : '') + size(item.size) + ' · ' + monthOf(item)));
+        if (item.snippet) { var sn = el('span', 'snip'); markWords(sn, item.snippet, words); t.appendChild(sn); }
+        b.appendChild(t);
+        b.addEventListener('click', function () { open(item); });
+        li.appendChild(b); ul.appendChild(li);
+      });
+      $('foundNote').hidden = false;
+      $('foundNote').textContent = !d.total ? 'Nothing matches “' + q + '”.'
+        : (d.total > d.results.length ? 'Showing the best ' + d.results.length + ' of ' + d.total + '.' : d.total + (d.total === 1 ? ' match' : ' matches') + '.') +
+          (d.complete ? '' : ' Still reading some files; search again in a moment for more.');
+    }, function (e) { if (seq === findSeq) { $('foundNote').hidden = false; $('foundNote').textContent = e.message; } });
+  }
+  $('find').addEventListener('input', function () {
+    clearTimeout(findTimer);
+    var q = $('find').value.trim();
+    findTimer = setTimeout(function () { find(q); }, 250);
+  });
+
   function render() {
     var grid = $('grid');
     grid.textContent = '';
@@ -303,10 +406,10 @@
         };
         tile.appendChild(img);
       } else if (item.kind === 'video') {
-        var v = el('video');
-        v.muted = true; v.playsInline = true; v.preload = 'metadata';
-        v.src = rawUrl(item) + '#t=0.1';                      // shows a frame on iPhones too
-        tile.appendChild(v);
+        var vimg = el('img');
+        vimg.loading = 'lazy'; vimg.decoding = 'async'; vimg.alt = ''; vimg.src = thumbUrl(item);
+        vimg.onerror = function () { vimg.onerror = null; grabFrame(item, vimg); };   // none yet: make one
+        tile.appendChild(vimg);
         tile.appendChild(el('span', 'badge', '▶ Video'));
       } else {
         tile.appendChild(el('span', 'doc', item.name));
@@ -321,6 +424,7 @@
                                                   : 'Nothing on the drive yet. Tap Back up photos & videos to start.');
   }
   $('more').addEventListener('click', function () { load(true); });
+  setTimeout(loadShares, 300);
   Array.prototype.forEach.call(document.querySelectorAll('.chips button'), function (b) {
     b.addEventListener('click', function () {
       filter = b.getAttribute('data-kind');
@@ -342,17 +446,44 @@
     $('vMeta').textContent = size(item.size) + (item.from ? ' · from ' + item.from : '') + ' · ' + new Date(item.modified * 1000).toLocaleString();
     $('vSave').href = rawUrl(item) + '?download=1';
     $('vDelete').hidden = !mine(item);
+    showShare(item);
     if (item.kind === 'image') {
       var img = el('img'); img.alt = item.name; img.src = rawUrl(item); body.appendChild(img);
     } else if (item.kind === 'video') {
       var v = el('video'); v.controls = true; v.playsInline = true; v.autoplay = true; v.src = rawUrl(item);
       v.onerror = function () { body.appendChild(el('p', 'msg', 'This browser can’t play this video. Tap Save to download it.')); };
       body.appendChild(v);
+    } else if (/\.(txt|md|markdown|csv|tsv|json|log|srt|vtt|ya?ml|ini|cfg|py|js|ts|css|sh|tex)$/i.test(item.name) && item.size < 2e6) {
+      var pre = el('pre', 'text', 'Opening…'); body.appendChild(pre);     // read it here: nothing is copied
+      fetch(rawUrl(item)).then(function (r) { return r.text(); }).then(function (t) { pre.textContent = t; }, function () { pre.textContent = 'Couldn’t open this file.'; });
     } else {
-      body.appendChild(el('p', 'msg', 'Tap Save to download ' + item.name + '.'));
+      body.appendChild(el('p', 'msg', 'Tap Save to download ' + item.name + ', or Share with the party to let everyone view it.'));
     }
     $('viewer').hidden = false;
   }
+  // Share with the party: everyone the host let in can view it from their own page; nothing is copied to them.
+  var shares = [];
+  function shareOf(item) { return shares.filter(function (s) { return s.path === item.path; })[0]; }
+  function showShare(item) {
+    var b = $('vShare'), s = shareOf(item);
+    b.disabled = false;
+    b.textContent = s ? 'Stop sharing' : 'Share with the party';
+    b.hidden = !!s && !(s.mine || me.host);
+  }
+  function loadShares() {
+    return json('GET', '/api/shares').then(function (d) { shares = d.shares; if (current) showShare(current); }, function () {});
+  }
+  $('vShare').addEventListener('click', function () {
+    if (!current) return;
+    var item = current, s = shareOf(item);
+    $('vShare').disabled = true;
+    (s ? json('POST', '/api/shares/' + s.id + '/stop', {}) : json('POST', '/api/shares', { path: item.path }))
+      .then(function () {
+        $('vMeta').textContent = s ? 'Not shared any more.' : 'Shared: everyone in the party can view it now, without copying it.';
+        return loadShares();
+      }, function (e) { $('vMeta').textContent = e.message; $('vShare').disabled = false; });
+  });
+
   function close() {
     $('viewer').hidden = true;
     $('vBody').textContent = '';          // stops a playing video

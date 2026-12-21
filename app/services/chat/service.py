@@ -12,7 +12,7 @@ import time
 from aiohttp import web
 
 from app.core.http import NotFound, local_only, read_json, same_origin
-from app.core.party import member
+from app.core.party import can_host, hosts_only, member
 from app.core.services import Service
 from app.core.trust import LOCAL
 
@@ -155,10 +155,10 @@ class ChatService(Service):
 
     async def api_delete(self, request):
         async def action(who):
-            self.remove(request.match_info["id"], who)
+            self.remove(request.match_info["id"], None if can_host(request, self.door) else who)
         return await self._guest(request, action)
 
-    @local_only
+    @hosts_only
     async def api_clear(self, request):
         self.clear()
         return web.json_response(self.listing("host"))

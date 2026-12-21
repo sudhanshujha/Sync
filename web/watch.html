@@ -127,7 +127,7 @@
     if (d.src !== src) { src = d.src; reported = false; video.src = src; video.load(); }
     $('tap').hidden = started;
     if (!started) setStatus(d.playing ? 'Playing now · tap the video to join in' : 'Paused by the host · tap the video to get ready', false);
-    $('playBtn').hidden = !d.host; $('seekRow').hidden = !d.host;
+    $('playBtn').hidden = !d.control; $('seekRow').hidden = !d.control;
     $('playBtn').textContent = d.playing ? 'Pause for everyone' : 'Play for everyone';
     if (was && was.seq !== d.seq) lastErr = 0;
     steer();

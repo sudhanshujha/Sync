@@ -130,6 +130,23 @@
   .speakers .pct { width: 44px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); }
   .speakers li.muted .who, .speakers li.muted .pct { opacity: .5; }
   .speakers .empty { display: block; color: var(--muted); font-size: 14px; }
+  .cmd-open { display: flex; align-items: center; gap: 10px; width: 100%; margin: 0 0 14px; padding: 12px 16px; border-radius: 14px;
+              border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
+  .cmd-open:hover { color: var(--fg); }
+  .cmd-hint { flex: 1; }
+  kbd { padding: 2px 7px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); font: 12px ui-monospace, Menlo, monospace; color: var(--muted); }
+  .cmd { position: fixed; inset: 0; z-index: 50; display: flex; justify-content: center; align-items: flex-start; padding: 10vh 16px 16px; background: rgba(0,0,0,.55); }
+  .cmd[hidden] { display: none; }
+  .cmd-box { width: min(560px, 100%); max-height: 75vh; display: flex; flex-direction: column; border-radius: 16px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 30px 60px -20px rgba(0,0,0,.7); overflow: hidden; }
+  .cmd-box input { padding: 16px 18px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--fg); font: inherit; font-size: 16px; outline: none; }
+  #cmdList { list-style: none; margin: 0; padding: 6px; overflow-y: auto; }
+  #cmdList .group { padding: 10px 12px 4px; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  #cmdList .act { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; cursor: pointer; }
+  #cmdList .act .ic { width: 24px; text-align: center; }
+  #cmdList .act .why { margin-left: auto; font-size: 12px; color: var(--muted); }
+  #cmdList .act[aria-selected=true] { background: rgba(var(--accent-rgb), .16); }
+  #cmdList .none { padding: 16px 12px; color: var(--muted); }
+  .cmd-foot { margin: 0; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
   #watchPick { flex: 1; min-width: 0; }
   .watch-now { margin: 0 0 12px; font-size: 16px; }
   .link-btn { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
@@ -204,6 +221,17 @@
       <span id="liveKnockText"></span>
       <button type="button" class="primary" id="liveLetIn">Let in</button>
     </span>
+  </div>
+
+  <button type="button" class="cmd-open" id="cmdOpen" aria-haspopup="dialog">
+    <span aria-hidden="true">✨</span><span class="cmd-hint">What do you want to do?</span><kbd id="cmdKey">⌘K</kbd>
+  </button>
+  <div class="cmd" id="cmd" hidden role="dialog" aria-modal="true" aria-label="Do something">
+    <div class="cmd-box">
+      <input id="cmdFind" type="text" placeholder="Pick one, or type a few letters to narrow it down" autocomplete="off" aria-controls="cmdList">
+      <ul id="cmdList" role="listbox"></ul>
+      <p class="cmd-foot"><kbd>↑</kbd> <kbd>↓</kbd> to move · <kbd>Enter</kbd> to do it · <kbd>Esc</kbd> to close</p>
+    </div>
   </div>
 
   <nav class="tabs" role="tablist" aria-label="Control page sections">
@@ -851,8 +879,11 @@
     clear(guests);
     d.guests.forEach(function (v) {
       guests.appendChild(person(v, {
-        meta: v.device + (v.byCode ? ' · came in with the code' : '') + (v.connected ? ' · listening' : ' · not listening right now'),
-        buttons: [{ label: 'Remove', cls: 'danger', path: '/api/guests/' + v.id + '/remove' }]
+        meta: (v.cohost ? '⭐ Co-host · ' : '') + v.device + (v.byCode ? ' · came in with the code' : '') +
+              (v.connected ? ' · listening' : ' · not listening right now'),
+        buttons: [v.cohost ? { label: 'Not co-host', path: '/api/guests/' + v.id + '/uncohost' }
+                           : { label: 'Make co-host', path: '/api/guests/' + v.id + '/cohost' },
+                  { label: 'Remove', cls: 'danger', path: '/api/guests/' + v.id + '/remove' }]
       }));
     });
     if (!d.guests.length) guests.appendChild(node('li', 'empty', 'No guests yet.'));
@@ -900,6 +931,105 @@
   $('liveLetIn').addEventListener('click', function () {
     var id = this.getAttribute('data-id');
     if (id) doorAction('/api/lobby/' + id + '/admit');
+  });
+
+  // The command bar: everything the host can do right now, as a list to pick from. Nothing to type or remember;
+  // typing a few letters only narrows the list. Built fresh each time it opens, from what's going on.
+  var cmdActs = [], cmdSel = 0;
+  function cmdActions() {
+    var acts = [], L = lastLobby || { waiting: [], guests: [], mode: 'ask' };
+    function add(group, icon, label, run, why) { acts.push({ group: group, icon: icon, label: label, run: run, why: why || '' }); }
+    function go(tab, id) { return function () { showTab(tab); if (id) setTimeout(function () { $(id).scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 50); }; }
+    (L.waiting || []).forEach(function (v) {
+      add('At the door', '🚪', 'Let ' + v.name + ' in', function () { doorAction('/api/lobby/' + v.id + '/admit'); }, v.emoji + ' knocking');
+      add('At the door', '✋', 'Not now, ' + v.name, function () { doorAction('/api/lobby/' + v.id + '/decline'); });
+    });
+    if ((L.waiting || []).length > 1) add('At the door', '🙌', 'Let everyone in (' + L.waiting.length + ')', function () {
+      L.waiting.forEach(function (v) { doorAction('/api/lobby/' + v.id + '/admit'); });
+    });
+    var modes = { open: ['🔓', 'Open the door to everyone'], ask: ['🔔', 'Make guests knock'], locked: ['🔒', 'Lock the door'] };
+    Object.keys(modes).forEach(function (m) {
+      if (L.mode !== m) add('At the door', modes[m][0], modes[m][1], function () { document.querySelector('#doorMode button[data-mode=' + m + ']').click(); });
+    });
+    add('At the door', '🔢', 'Show the join code for a laptop', go('party', 'joinCodeBox'));
+    if (watch && watch.on) {
+      add('Movie', watch.playing ? '⏸️' : '▶️', (watch.playing ? 'Pause ' : 'Play ') + watch.title + ' for everyone', function () { $('watchPlay').click(); });
+      add('Movie', '⏪', 'Back 10 seconds', function () { $('watchBack').click(); });
+      add('Movie', '⏹️', 'Stop the movie', function () { $('watchStop').click(); });
+    } else {
+      (watchVideos || []).slice(0, 8).forEach(function (v) {
+        add('Movie', '🎬', 'Start ' + v.name.replace(/\.[^.]+$/, ''), function () { watchAction('start', { path: v.path }).then(function () { go('party', 'watchCard')(); }); }, 'for everyone');
+      });
+    }
+    (L.guests || []).forEach(function (v) {
+      if (!v.cohost) add('Guests', '⭐', 'Make ' + v.name + ' co-host', function () { doorAction('/api/guests/' + v.id + '/cohost'); }, 'lets people in, runs the movie');
+      else add('Guests', '☆', 'Stop ' + v.name + ' being co-host', function () { doorAction('/api/guests/' + v.id + '/uncohost'); });
+    });
+    (L.guests || []).forEach(function (v) {
+      add('Guests', '👋', 'Remove ' + v.name, function () { doorAction('/api/guests/' + v.id + '/remove'); });
+    });
+    add('Sound', '🎯', 'Sync the room', function () { showTab('party'); $('syncBtn').click(); }, 'lines every speaker up');
+    add('Sound', '🔈', 'Set each device’s volume', go('party', 'speakers'));
+    add('Talk', '🎵', 'See song requests', go('talk'));
+    add('Talk', '💬', 'Open the party chat', go('talk', 'chatLog'));
+    add('Talk', '🧹', 'Clear the chat', function () { $('chatClear').click(); });
+    add('Home', '📱', 'Pair a phone or laptop', function () { showTab('setup'); $('pairBtn').click(); }, 'so it skips the door');
+    add('Home', '📁', 'Open the shared folder', function () { api('POST', '/api/files/open-folder', {}).catch(fail); });
+    add('Home', '🗂️', 'Find a file on the home drive', function () { window.open('/files', '_blank', 'noopener'); });
+    add('Home', '⚙️', 'Channels and setup', go('setup'));
+    return acts;
+  }
+  function cmdMatch(a, words) {
+    var hay = (a.label + ' ' + a.group + ' ' + a.why).toLowerCase();
+    return words.every(function (w) { return hay.indexOf(w) >= 0; });
+  }
+  function cmdRender() {
+    var words = $('cmdFind').value.toLowerCase().split(/\s+/).filter(Boolean);
+    var shown = cmdActs.filter(function (a) { return cmdMatch(a, words); });
+    cmdSel = Math.max(0, Math.min(cmdSel, shown.length - 1));
+    var ul = $('cmdList'), group = null;
+    clear(ul);
+    shown.forEach(function (a, i) {
+      if (a.group !== group) { group = a.group; ul.appendChild(node('li', 'group', group)); }
+      var li = node('li', 'act');
+      li.setAttribute('role', 'option');
+      li.setAttribute('aria-selected', i === cmdSel ? 'true' : 'false');
+      li.appendChild(node('span', 'ic', a.icon));
+      li.appendChild(node('span', 'label', a.label));
+      if (a.why) li.appendChild(node('span', 'why', a.why));
+      li.addEventListener('mouseenter', function () { cmdSel = i; mark(); });
+      li.addEventListener('click', function () { cmdDo(a); });
+      ul.appendChild(li);
+    });
+    if (!shown.length) ul.appendChild(node('li', 'none', 'Nothing like that right now.'));
+    function mark() {
+      var opts = ul.querySelectorAll('.act');
+      for (var j = 0; j < opts.length; j++) opts[j].setAttribute('aria-selected', j === cmdSel ? 'true' : 'false');
+    }
+    cmdRender.shown = shown;
+  }
+  function cmdOpen() {
+    cmdActs = cmdActions(); cmdSel = 0;
+    $('cmdFind').value = '';
+    $('cmd').hidden = false;
+    cmdRender();
+    $('cmdFind').focus();
+  }
+  function cmdClose() { $('cmd').hidden = true; $('cmdOpen').focus(); }
+  function cmdDo(a) { cmdClose(); a.run(); }
+  $('cmdKey').textContent = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘K' : 'Ctrl K';
+  $('cmdOpen').addEventListener('click', cmdOpen);
+  $('cmd').addEventListener('click', function (e) { if (e.target === $('cmd')) cmdClose(); });
+  $('cmdFind').addEventListener('input', function () { cmdSel = 0; cmdRender(); });
+  $('cmdFind').addEventListener('keydown', function (e) {
+    var shown = cmdRender.shown || [];
+    if (e.key === 'ArrowDown') { cmdSel = Math.min(cmdSel + 1, shown.length - 1); cmdRender(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { cmdSel = Math.max(cmdSel - 1, 0); cmdRender(); e.preventDefault(); }
+    else if (e.key === 'Enter' && shown[cmdSel]) { cmdDo(shown[cmdSel]); e.preventDefault(); }
+    else if (e.key === 'Escape') { cmdClose(); e.preventDefault(); }
+  });
+  document.addEventListener('keydown', function (e) {
+    if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); if ($('cmd').hidden) cmdOpen(); else cmdClose(); }
   });
 
   // Watch together: pick a video from the home drive and play it on every screen at once.

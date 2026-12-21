@@ -14,6 +14,7 @@ from urllib.parse import quote_plus, urlsplit
 from aiohttp import web
 
 from app.core.http import NotFound, is_local, local_only, read_json, same_origin
+from app.core.party import hosts_only
 from app.core.services import Service
 from app.core.trust import LOCAL
 
@@ -215,17 +216,17 @@ class RequestsService(Service):
         return await self._guest(request, action)
 
     # host only
-    @local_only
+    @hosts_only
     async def api_play(self, request):
         self.play(request.match_info["id"])
         return web.json_response(self.listing("host"))
 
-    @local_only
+    @hosts_only
     async def api_done(self, request):
         self.done(request.match_info["id"])
         return web.json_response(self.listing("host"))
 
-    @local_only
+    @hosts_only
     async def api_remove(self, request):
         self.remove(request.match_info["id"])
         return web.json_response(self.listing("host"))

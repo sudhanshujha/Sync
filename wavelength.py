@@ -139,7 +139,7 @@ async def run(args):
     pairing = Pairing(None if test else data_path("devices.json"))      # test mode forgets pairings on exit
     door = Door("open" if args.open_door else "ask", home=lambda request: pairing.device_for(request) is not None)
     services = ServiceRegistry([AudioService(manager, speaker, list_sources), SystemService(loop, registry),
-                                door, pairing, (files := FilesService(pairing, args.share_dir)),
+                                door, pairing, (files := FilesService(pairing, args.share_dir, door)),
                                  RequestsService(door, pairing), ChatService(door, pairing),
                                  WatchService(door, pairing, files)])
     urls = [f"http://{ip}:{args.port}" for ip in lan_ips()]

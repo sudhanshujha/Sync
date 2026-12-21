@@ -160,6 +160,32 @@ def test_locked_phone_reports_whether_the_sound_kept_going(server, browser):
     page.close()
 
 
+def test_command_bar_does_what_you_pick(server, browser):
+    """The host opens the command bar, narrows it with a few letters and picks: nothing to type in full."""
+    page = browser.new_page()
+    errors = watch_errors(page)
+    page.goto(server + "/control")
+    page.wait_for_function("document.getElementById('liveTitle').textContent !== 'Starting…'")
+    page.keyboard.press("Control+k")
+    page.wait_for_selector("#cmd", state="visible")
+    labels = page.locator("#cmdList .act .label").all_inner_texts()
+    assert "Lock the door" in labels and "Sync the room" in labels
+    page.keyboard.type("lock")
+    assert page.locator("#cmdList .act").count() == 1
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#cmd", state="hidden")
+    page.wait_for_selector("#doorMode button[data-mode=locked][aria-checked=true]")
+    page.click("#cmdOpen")
+    assert "Lock the door" not in page.locator("#cmdList .act .label").all_inner_texts()   # it only offers what fits now
+    page.locator("#cmdList .act", has_text="Make guests knock").click()
+    page.wait_for_selector("#doorMode button[data-mode=ask][aria-checked=true]")
+    page.keyboard.press("Control+k")
+    page.keyboard.press("Escape")
+    assert page.is_hidden("#cmd")
+    assert errors == []
+    page.close()
+
+
 def wifi_ip():
     """This machine's Wi-Fi address, so a page opened there counts as a guest and not as the host."""
     try:

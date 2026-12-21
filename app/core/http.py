@@ -69,23 +69,30 @@ async def read_json(request):
     return data
 
 
+def guarded(allowed, refused="The control page only works on the PC that runs Wavelength."):
+    """A route decorator: `allowed(handler args)` says who may use it. Changing requests must be JSON from the same
+    origin. In the handler, NotFound answers 404 and ValueError answers 400, each with its message."""
+    def decorate(handler):
+        @functools.wraps(handler)
+        async def wrapper(*args):               # (request) for functions, (self, request) for methods
+            request = args[-1]
+            if not allowed(*args):
+                raise web.HTTPForbidden(text=refused)
+            if request.method != "GET":
+                if not same_origin(request):
+                    raise web.HTTPForbidden(text="Cross-site request refused.")
+                if request.method in ("POST", "PATCH") and request.content_type != "application/json":
+                    raise web.HTTPUnsupportedMediaType(text="Send JSON with Content-Type: application/json.")
+            try:
+                return await handler(*args)
+            except NotFound as e:
+                return web.json_response({"error": str(e.args[0]) if e.args else "Not found"}, status=404)
+            except ValueError as e:
+                return web.json_response({"error": str(e)}, status=400)
+        return wrapper
+    return decorate
+
+
 def local_only(handler):
-    """Only the PC itself may use the control page and API. Changing requests must be JSON from the same origin.
-    In the handler, NotFound answers 404 and ValueError answers 400, each with its message."""
-    @functools.wraps(handler)
-    async def wrapper(*args):               # (request) for functions, (self, request) for methods
-        request = args[-1]
-        if not is_local(request):
-            raise web.HTTPForbidden(text="The control page only works on the PC that runs Wavelength.")
-        if request.method != "GET":
-            if not same_origin(request):
-                raise web.HTTPForbidden(text="Cross-site request refused.")
-            if request.method in ("POST", "PATCH") and request.content_type != "application/json":
-                raise web.HTTPUnsupportedMediaType(text="Send JSON with Content-Type: application/json.")
-        try:
-            return await handler(*args)
-        except NotFound as e:
-            return web.json_response({"error": str(e.args[0]) if e.args else "Not found"}, status=404)
-        except ValueError as e:
-            return web.json_response({"error": str(e)}, status=400)
-    return wrapper
+    """Only the PC itself may use the control page and API."""
+    return guarded(lambda *args: is_local(args[-1]))(handler)
