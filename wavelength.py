@@ -25,14 +25,20 @@ from app.adapters.common.tone import tone_presets
 from app.core.door import Door
 from app.core.gateway import create_app
 from app.core.http import local_name
+from app.core.pairing import Pairing
 from app.core.services import ServiceRegistry
 from app.services.audio.channels import DEFAULT_CHANNELS, TEST_CHANNELS, ChannelManager, ChannelStore
 from app.services.audio.service import AudioService
+from app.services.files.service import FilesService
 from app.services.system.service import SystemService
 
 DEFAULT_PORT = 8765
 
 log = logging.getLogger("wavelength")
+
+
+def data_path(name):
+    return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Wavelength", name)
 
 
 def config_path():
@@ -124,8 +130,10 @@ async def run(args):
     store = ChannelStore(None, TEST_CHANNELS, test_mode=True) if test else ChannelStore(config_path(), DEFAULT_CHANNELS)
     manager = ChannelManager(loop, socket.gethostname(), store, audio_source_factory(registry),
                              test_mode=test, app_capture=app_capture)
+    pairing = Pairing(None if test else data_path("devices.json"))      # test mode forgets pairings on exit
+    door = Door("open" if args.open_door else "ask", home=lambda request: pairing.device_for(request) is not None)
     services = ServiceRegistry([AudioService(manager, speaker, list_sources), SystemService(loop, registry),
-                                Door("open" if args.open_door else "ask")])
+                                door, pairing, FilesService(pairing, args.share_dir)])
     urls = [f"http://{ip}:{args.port}" for ip in lan_ips()]
     mdns = local_name(socket.gethostname())
     name_url = f"http://{mdns}:{args.port}" if mdns else ""
@@ -161,6 +169,8 @@ def main():
                         help="stream generated test tones instead of the PC's sound (works on any OS)")
     parser.add_argument("--open-door", action="store_true",
                         help="let anyone on the Wi-Fi listen without knocking (the host can change it on the control page)")
+    parser.add_argument("--share-dir", metavar="FOLDER",
+                        help="folder paired devices send to and browse (default: Wavelength Shared in your home folder)")
     parser.add_argument("--debug", action="store_true", help="verbose logging")
     parser.add_argument("--version", action="version", version=f"Wavelength {__version__}")
     args = parser.parse_args()

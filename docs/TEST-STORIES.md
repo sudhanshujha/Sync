@@ -21,6 +21,10 @@ Every way sound can move between your devices today, and how to check each one.
 | 14 | Only one Mac app's sound (for example just Spotify) | Mac per-app channel | Not yet: Windows only today |
 | 15 | Projector's own apps to other devices | Projector → ? | Not possible: the projector can't capture its own sound |
 | 16 | Sync the room by ear | Two or more listeners playing; host clicks **Sync the room** on its control page | New, test it |
+| 17 | Pair your phone with the laptop | Control page → **Pair a device**; scan the QR code with the phone | New, test it |
+| 18 | Send phone photos and videos to the laptop | Paired phone → **Photos & files** → **Send photos & videos** | New, test it |
+| 19 | Watch the laptop's videos and photos on the phone or TV | Paired device → **Photos & files** → tap a video | New, test it |
+| 20 | A guest can't see your files | Unpaired device opens `/files` | New, test it: it should ask to pair |
 
 ## How to run the new ones
 
@@ -55,6 +59,12 @@ its volume up, held near the Mac. Its card gets **✓ In the room**.
 metres of the Mac with their volume up. On the control page click **Sync the room** and allow the microphone. Each
 device ticks a few times in turn; after about 2 seconds per device the page shows how far apart they were and who
 was moved. Click it again: it should say **Already in sync**.
+
+**Stories 17 to 20:** on the Mac's control page, under **Your devices**, tap **Pair a device**. Scan the QR code
+with the iPhone camera, keep the name, tap **Pair**. Tap **Send photos & videos**, pick a few from Photo Library; they
+land in **Wavelength Shared → From My iPhone** in your home folder (**Open shared folder** opens it). Put a video in
+that folder on the Mac and tap it on the phone: it should start playing within a second and let you skip around. On
+a device you didn't pair, open `http://192.168.1.5:8765/files`: it should ask for a code and show nothing.
 
 ## What to note for each
 

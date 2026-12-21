@@ -92,6 +92,7 @@
   button.danger { color: var(--danger); }
   button:disabled { opacity: .4; cursor: default; }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  a.btn-link { display: inline-block; font-size: 14px; font-weight: 600; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); text-decoration: none; }
   form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
   @media (max-width: 520px) { form { grid-template-columns: 1fr; } }
   .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
@@ -124,6 +125,15 @@
   .people li.new { animation: arrive .5s ease-out; }
   @keyframes arrive { from { transform: translateX(-12px); opacity: 0; } to { transform: none; opacity: 1; } }
   .empty { margin: 0; font-size: 14px; color: var(--muted); }
+
+  /* ---------------------------------------------------------------- your devices */
+  .pair-box { display: none; gap: 18px; align-items: center; margin: 4px 0 16px; padding: 16px; border-radius: 16px; background: var(--surface-2); }
+  .pair-box.on { display: flex; flex-wrap: wrap; }
+  .pair-box img { width: 168px; height: 168px; border-radius: 12px; background: #fff; padding: 6px; }
+  .pair-code { font: 800 40px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em; }
+  .pair-steps { flex: 1; min-width: 200px; }
+  .pair-steps ol { margin: 8px 0 0; padding-left: 20px; color: var(--muted); font-size: 14px; }
+  .row-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 </style>
 </head>
 <body>
@@ -155,6 +165,32 @@
     <ul class="people" id="lobby"></ul>
     <div class="door-sub"><span id="guestsTitle">In the party</span></div>
     <ul class="people" id="guests"></ul>
+  </div>
+
+  <h2>Your devices</h2>
+  <div class="card">
+    <p class="note" style="margin:0 0 12px">Pair your own phone and laptops once. Paired devices skip the door and can send
+      and browse photos, videos and files in the shared folder on this laptop. Party guests never can.</p>
+    <div class="pair-box" id="pairBox" aria-live="polite">
+      <img id="pairQr" alt="QR code to pair a device">
+      <div class="pair-steps">
+        <div class="pair-code" id="pairCode"></div>
+        <ol>
+          <li>On the phone, scan this code with the camera.</li>
+          <li>Or open <strong id="pairUrl"></strong> and type the number.</li>
+          <li>Give the phone a name and tap <strong>Pair</strong>.</li>
+        </ol>
+        <p class="note" id="pairTimer"></p>
+        <button type="button" id="pairCancel">Cancel</button>
+      </div>
+    </div>
+    <ul class="people" id="devices"></ul>
+    <div class="row-btns">
+      <button type="button" class="primary" id="pairBtn">Pair a device</button>
+      <button type="button" id="openFolder">Open shared folder</button>
+      <a class="btn-link" href="/files" target="_blank" rel="noopener">Photos &amp; files page</a>
+    </div>
+    <p class="note" id="folderNote"></p>
   </div>
 
   <h2>Sync the room</h2>
@@ -748,6 +784,77 @@
       btn.disabled = false;
     });
   });
+
+  // ---- your devices: pairing (app/core/pairing.py) and the shared folder (app/services/files)
+  var pairing = { timer: null, until: 0, count: -1 };
+  function shareBase() {
+    var urls = (state && state.listenUrls) || [];
+    for (var i = 0; i < urls.length; i++) if (/^https?:\/\/\d+\.\d+\.\d+\.\d+/.test(urls[i])) return urls[i];  // every phone opens a number
+    return urls[0] || location.origin;
+  }
+  function renderDevices(list) {
+    var ul = $('devices');
+    clear(ul);
+    list.forEach(function (d) {
+      var li = node('li');
+      li.appendChild(node('span', 'face', /iPhone|Android|iPad/.test(d.kind) ? '📱' : '💻'));
+      var who = node('div', 'who');
+      who.appendChild(node('div', 'name', d.name));
+      who.appendChild(node('div', 'meta', d.kind + ' · paired ' + new Date(d.pairedAt * 1000).toLocaleDateString()));
+      li.appendChild(who);
+      var btn = node('button', 'danger', 'Unpair');
+      btn.type = 'button';
+      btn.addEventListener('click', function () {
+        btn.disabled = true;
+        api('DELETE', '/api/devices/' + d.id).then(renderDevices, fail);
+      });
+      var acts = node('div', 'acts');
+      acts.appendChild(btn);
+      li.appendChild(acts);
+      ul.appendChild(li);
+    });
+    if (!list.length) ul.appendChild(node('li', 'empty', 'No devices paired yet.'));
+    if (pairing.timer && list.length > pairing.count) {          // the phone just paired
+      stopPairing();
+      $('folderNote').textContent = '✓ Paired ' + list[list.length - 1].name + '. It can now send and browse photos and videos.';
+    } else if (!pairing.timer && !/^✓/.test($('folderNote').textContent) && state && state.sharedFolder) {
+      $('folderNote').textContent = 'Shared folder: ' + state.sharedFolder;
+    }
+  }
+  function refreshDevices() { return api('GET', '/api/devices').then(renderDevices, function () {}); }
+  function stopPairing() {
+    clearInterval(pairing.timer);
+    pairing.timer = null;
+    pairing.count = -1;
+    $('pairBox').classList.remove('on');
+    $('pairBtn').hidden = false;
+  }
+  $('pairBtn').addEventListener('click', function () {
+    api('GET', '/api/devices').then(function (list) {
+      pairing.count = list.length;
+      return api('POST', '/api/pair/code', {});
+    }).then(function (c) {
+      var base = shareBase();
+      $('pairCode').textContent = c.code.slice(0, 3) + ' ' + c.code.slice(3);
+      $('pairUrl').textContent = base.replace(/^https?:\/\//, '') + '/files';
+      $('pairQr').src = '/api/qr.svg?text=' + encodeURIComponent(base + '/files#pair=' + c.code);
+      $('pairBox').classList.add('on');
+      $('pairBtn').hidden = true;
+      $('folderNote').textContent = '';
+      pairing.until = Date.now() + c.expiresIn * 1000;
+      clearInterval(pairing.timer);
+      pairing.timer = setInterval(function () {
+        var left = Math.round((pairing.until - Date.now()) / 1000);
+        if (left <= 0) { stopPairing(); $('folderNote').textContent = 'The code ran out. Tap Pair a device for a new one.'; return; }
+        $('pairTimer').textContent = 'This code works for ' + left + ' more seconds, for one device.';
+        refreshDevices();
+      }, 1000);
+    }, fail);
+  });
+  $('pairCancel').addEventListener('click', function () { api('DELETE', '/api/pair/code').then(stopPairing, fail); });
+  $('openFolder').addEventListener('click', function () { api('POST', '/api/files/open-folder', {}).catch(fail); });
+  refreshDevices();
+  setInterval(function () { if (!pairing.timer) refreshDevices(); }, 5000);
 
   refreshDoor();
   setInterval(refreshDoor, 1000);
