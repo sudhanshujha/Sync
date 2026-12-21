@@ -22,6 +22,7 @@ from aiohttp import web
 from app import __version__
 from app.adapters.catalog import audio_source_factory, build_registry
 from app.adapters.common.tone import tone_presets
+from app.core.door import Door
 from app.core.gateway import create_app
 from app.core.http import local_name
 from app.core.services import ServiceRegistry
@@ -121,7 +122,8 @@ async def run(args):
     store = ChannelStore(None, TEST_CHANNELS, test_mode=True) if test else ChannelStore(config_path(), DEFAULT_CHANNELS)
     manager = ChannelManager(loop, socket.gethostname(), store, audio_source_factory(registry),
                              test_mode=test, app_capture=app_capture)
-    services = ServiceRegistry([AudioService(manager, speaker, list_sources), SystemService(loop, registry)])
+    services = ServiceRegistry([AudioService(manager, speaker, list_sources), SystemService(loop, registry),
+                                Door("open" if args.open_door else "ask")])
     urls = [f"http://{ip}:{args.port}" for ip in lan_ips()]
     mdns = local_name(socket.gethostname())
     name_url = f"http://{mdns}:{args.port}" if mdns else ""
@@ -155,6 +157,8 @@ def main():
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"web port (default {DEFAULT_PORT})")
     parser.add_argument("--test-tone", action="store_true",
                         help="stream generated test tones instead of the PC's sound (works on any OS)")
+    parser.add_argument("--open-door", action="store_true",
+                        help="let anyone on the Wi-Fi listen without knocking (the host can change it on the control page)")
     parser.add_argument("--debug", action="store_true", help="verbose logging")
     parser.add_argument("--version", action="version", version=f"Wavelength {__version__}")
     args = parser.parse_args()

@@ -46,6 +46,10 @@ async def handle_index(request):
     return _page("index.html")
 
 
+async def handle_knock_tone(request):
+    return _page("knock-tone.js")
+
+
 @local_only
 async def handle_control(request):
     return _page("control.html")
@@ -68,8 +72,13 @@ def trust_for(request):
 async def _serve(request, legacy):
     if not same_origin(request):     # a page on another site must not be able to connect
         raise web.HTTPForbidden(text="Cross-site connection refused.")
+    door = request.app[SERVICES].get("door")
+    if door is not None and not door.admits(request):
+        raise web.HTTPForbidden(text="Knock first: the host lets guests in.")
     ws = web.WebSocketResponse(heartbeat=10, max_msg_size=MAX_MESSAGE)
     await ws.prepare(request)
+    if door is not None:
+        door.track(request, ws)
     transport = WebSocketTransport(ws)
     peer = Peer(transport, request.remote, trust_for(request), request.app[SERVICES], legacy=legacy)
     request.app[SOCKETS].add(ws)
@@ -95,6 +104,8 @@ async def _serve(request, legacy):
         sender.cancel()
         peer.close_all()
         request.app[SOCKETS].discard(ws)
+        if door is not None:
+            door.untrack(ws)
         if not legacy:
             log.info("Peer disconnected: %s", peer.ip)
     return ws
@@ -124,6 +135,7 @@ def create_app(services, node=None, listen_urls=(), extra_hosts=()):
     app[ALLOWED_HOSTS] = allowed_hosts(listen_urls, extra_hosts)
     app[SOCKETS] = set()
     app.router.add_get("/", handle_index)
+    app.router.add_get("/knock-tone.js", handle_knock_tone)
     app.router.add_get("/control", handle_control)
     app.router.add_get("/ws", handle_ws)
     app.router.add_get("/mesh", handle_mesh)

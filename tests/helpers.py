@@ -50,7 +50,7 @@ def closes(listener):
     return listener.stream.peer.transport.closed
 
 
-def make_app(loop, speaker=None, listen_urls=(), extra_hosts=(), registry=None):
+def make_app(loop, speaker=None, listen_urls=(), extra_hosts=(), registry=None, door=None):
     """The real gateway with the audio and system services in test-tone mode. Returns (app, manager)."""
     from app.adapters.catalog import audio_source_factory, build_registry
     from app.adapters.common.tone import tone_presets
@@ -64,4 +64,6 @@ def make_app(loop, speaker=None, listen_urls=(), extra_hosts=(), registry=None):
     manager = ChannelManager(loop, "PC", store, audio_source_factory(registry), test_mode=True,
                              app_capture=(False, "test"))
     services = ServiceRegistry([AudioService(manager, speaker, tone_presets), SystemService(loop, registry)])
+    if door is not None:
+        services.add(door)
     return create_app(services, {"name": "PC"}, listen_urls, extra_hosts), manager
