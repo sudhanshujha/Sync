@@ -9,6 +9,7 @@ from ...core.http import local_only, read_json
 from ...core.services import Service
 from ...core.trust import GUEST
 from .hub import Listener
+from .room_sync import RoomSync
 
 log = logging.getLogger("wavelength")
 
@@ -25,6 +26,7 @@ class AudioService(Service):
         self.manager = manager
         self.speaker = speaker
         self.list_sources = list_sources or (lambda: [])
+        self.room_sync = RoomSync(manager)
 
     def describe(self):
         return {"channels": self.manager.public_list()}
@@ -55,6 +57,7 @@ class AudioService(Service):
     async def state(self):
         state = self.manager.state()
         state["silenced"] = None if self.speaker is None else await asyncio.to_thread(self.speaker.is_muted)
+        state["silenceKeepsEverything"] = bool(getattr(self.speaker, "keeps_everything", False))
         return state
 
     def routes(self):
@@ -63,7 +66,9 @@ class AudioService(Service):
                 ("POST", "/api/channels", self.api_create),
                 ("PATCH", "/api/channels/{id}", self.api_update),
                 ("DELETE", "/api/channels/{id}", self.api_delete),
-                ("POST", "/api/silence", self.api_silence)]
+                ("POST", "/api/silence", self.api_silence),
+                ("POST", "/api/sync", self.api_sync),
+                ("POST", "/api/sync/apply", self.api_sync_apply)]
 
     async def api_channels(self, request):
         return web.json_response(self.manager.public_list())
@@ -103,6 +108,15 @@ class AudioService(Service):
             return web.json_response({"error": "Silencing the speakers isn't available here"}, status=409)
         await asyncio.to_thread(self.speaker.set, on)
         return web.json_response({"silenced": await asyncio.to_thread(self.speaker.is_muted)})
+
+    @local_only
+    async def api_sync(self, request):
+        return web.json_response(self.room_sync.start())
+
+    @local_only
+    async def api_sync_apply(self, request):
+        data = await read_json(request)
+        return web.json_response(self.room_sync.apply(data.get("adjust")))
 
     def shutdown(self):
         self.manager.stop_all()

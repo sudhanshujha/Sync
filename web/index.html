@@ -305,8 +305,8 @@
 
       <div class="row">
         <div class="row-head"><label for="trim">Sync adjust</label><span class="value" id="trimValue"></span></div>
-        <input id="trim" type="range" min="-150" max="150" step="5">
-        <p class="hint">Only if this device sounds early or late next to the others, e.g. with Bluetooth speakers.</p>
+        <input id="trim" type="range" min="-300" max="300" step="5">
+        <p class="hint" id="trimHint">The host can sync every device at once from its control page. Use this only if this device still sounds early or late, e.g. with Bluetooth speakers.</p>
       </div>
     </div>
   </details>
@@ -315,11 +315,12 @@
 </main>
 
 <script src="/knock-tone.js"></script>
+<script src="/room-sync.js"></script>
 <script>
 (function () {
   'use strict';
 
-  var MIN_DELAY = 40, MAX_DELAY = 500, AUTO_MAX = 400, AUTO_STEP = 20, MIN_TRIM = -150, MAX_TRIM = 150;
+  var MIN_DELAY = 40, MAX_DELAY = 500, AUTO_MAX = 400, AUTO_STEP = 20, MIN_TRIM = -300, MAX_TRIM = 300;
   var MAX_VOLUME = 1.5;       // 150 %
   var SHAPER_RANGE = 2;       // the soft limiter handles samples up to ±2 (the gain node feeds it volume / 2)
   var SILENCE_GAP_MS = 500;   // a longer gap between chunks means the PC was silent, not an underrun
@@ -784,6 +785,18 @@
     try { ws.send(JSON.stringify(obj)); } catch (e) { /* closing */ }
   }
 
+  // Room sync: play a chirp at each given server time, scheduled exactly like music (same clock, latency and
+  // trim), so the PC's microphone hears how early or late this device's sound really comes out.
+  function playChirps(times) {
+    if (!ctx || ctx.state !== 'running' || clockOffset === null || !window.RoomSync || !times || !times.length) return;
+    for (var i = 0; i < times.length && i < 10; i++) {
+      var at = Number(times[i]);
+      if (!isFinite(at)) continue;
+      var when = ctxTimeFor(at - clockOffset + trimMs);
+      if (when > ctx.currentTime + 0.02) RoomSync.play(ctx, when, 0.5);
+    }
+  }
+
   function sendPrefs() { send({ type: 'prefs', delay: delayMs, role: rolePref }); }
 
   function startPings(sock) {
@@ -822,6 +835,17 @@
         nextTime = 0;      // jump to the new shared delay on the next chunk
         showDelay();
       }
+      return;
+    }
+    if (msg.type === 'chirp') { playChirps(msg.at); return; }
+    if (msg.type === 'trim') {
+      var add = Number(msg.add);
+      if (!isFinite(add)) return;
+      trimMs = clamp(Math.round(trimMs + add), MIN_TRIM, MAX_TRIM);
+      save('trim', trimMs);
+      showTrim();
+      nextTime = 0;        // jump to the corrected timing on the next chunk
+      $('trimHint').textContent = 'Synced by ' + friendlyName(pcName) + ' just now. Use this only if it still sounds off.';
       return;
     }
     if (msg.type === 'role') {
@@ -1017,7 +1041,8 @@
     el: { form: $('doorForm'), wait: $('doorWait'), lead: $('doorLead'), name: $('knockName'),
           emojis: $('emojis'), btn: $('knockBtn'), msg: $('doorMsg'), waitEmoji: $('waitEmoji'),
           waitTitle: $('waitTitle'), waitText: $('waitText'), chip: $('heardChip'), again: $('knockAgain') },
-    emoji: String(load('emoji', '') || ''), code: null, ctx: null, toneTimer: null, pollTimer: null, open: false
+    emoji: String(load('emoji', '') || ''), code: null, ctx: null, toneTimer: null, pollTimer: null, open: false,
+    knockedAt: 0
   };
   door.el.name.value = String(load('name', '') || '');
 
@@ -1069,12 +1094,15 @@
     var heard = !!visitor.heard, pc = friendlyName(pcName);
     door.el.wait.className = 'knocking' + (heard ? ' heard' : '');
     door.el.waitTitle.textContent = heard ? 'The host can hear you' : 'Knocking…';
+    var waited = door.knockedAt ? (Date.now() - door.knockedAt) / 1000 : 0;
     door.el.waitText.textContent = heard
       ? 'You’re on the list. Waiting for the host to let you in.'
-      : 'Hold your phone near ' + (pcName ? pc : 'the host’s laptop') + ' with the volume up, so it can hear you’re in the room.';
+      : waited > 15
+        ? 'Not heard yet? That’s fine: the host can still let you in. To get the tick, turn your volume up and hold the phone near ' + (pcName ? pc : 'the host’s laptop') + '.'
+        : 'Hold your phone near ' + (pcName ? pc : 'the host’s laptop') + ' with the volume up, so it can hear you’re in the room.';
     door.el.chip.textContent = heard ? '✓ Heard in the room' : 'Not heard yet';
-    door.el.again.hidden = !!door.ctx;      // after a reload there's no sound until the guest taps
-    door.el.again.textContent = 'Play my knock';
+    door.el.again.hidden = heard;
+    door.el.again.textContent = door.ctx ? 'Knock again' : 'Play my knock';     // after a reload, sound needs a tap
   }
 
   function enterParty() {
@@ -1123,6 +1151,7 @@
       .then(function (res) {
         if (!res.ok) { stopKnockTones(); showDoorForm(door.el.lead.textContent, res.body.error || 'Couldn’t knock. Try again.'); return; }
         door.code = res.body.code;
+        door.knockedAt = Date.now();
         showWaiting(res.body);
         knockTones();
         checkDoor();
@@ -1133,8 +1162,11 @@
   door.el.name.addEventListener('keydown', function (e) { if (e.key === 'Enter') knock(); });
   door.el.again.addEventListener('click', function () {
     var AC = window.AudioContext || window.webkitAudioContext;
+    // iPhones mute web sound when the silent switch is on, unless the page asks to play like a music app.
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* older Safari */ }
     if (!door.ctx && AC) { try { door.ctx = new AC(); } catch (e) { door.ctx = null; } }
-    door.el.again.hidden = true;
+    if (!door.knockedAt) door.knockedAt = Date.now();
+    door.el.again.textContent = 'Knock again';
     knockTones();
   });
 

@@ -85,6 +85,10 @@ class Transport(ABC):
 class OutputControl(ABC):
     """This device's own speakers or screen: mute them while other devices play."""
 
+    # False when muting stops capture of everything too (Windows loopback hears the muted speakers);
+    # True when capture goes on (a macOS process tap mutes after hearing).
+    keeps_everything = False
+
     @abstractmethod
     def is_muted(self) -> bool | None: ...
 
