@@ -28,6 +28,7 @@ Every way sound can move between your devices today, and how to check each one.
 | 21 | Phone keeps playing with the screen locked | iPhone listening, press the side button | New, test it: this is the fix for the drops every 10 to 30 s |
 | 22 | Host turns one phone down or mutes it | Control page → **Speakers** | New, test it |
 | 23 | Guest invites a friend and sees "Host your own" | Listening page → **Invite someone in the room**, **Host your own →** | New, test it |
+| 24 | Host the party from an Android phone | Android app → **Start the party**; guests scan the QR code | New, test it |
 
 ## How to run the new ones
 
@@ -75,6 +76,11 @@ screen should show a player with the channel and the Mac's name. Note the time o
 control page, under **Speakers**, drag that phone's slider to 40% and tap **Mute**: the phone should follow within
 a second and say who changed it. On the phone, tap **Invite someone in the room**: the share sheet should open with
 the room's link.
+
+**Story 24:** build and install the app (android/README.md), open **Wavelength** on the Android phone and tap
+**Start the party**. Allow the audio permission and **Start now**. Play a song in YouTube Music or Spotify on that
+phone. On the iPhone or the Mac, scan the QR code at the top of the host panel: the song should play there in sync.
+Note any app that comes through silent.
 
 ## What to note for each
 

@@ -16,6 +16,7 @@ import logging
 import os
 import shutil
 import socket
+import threading
 
 from aiohttp import web
 
@@ -35,6 +36,7 @@ from app.services.system.service import SystemService
 DEFAULT_PORT = 8765
 
 log = logging.getLogger("wavelength")
+STOP = threading.Event()        # set to stop run() from another thread (the Android app's Stop button)
 
 
 def data_path(name):
@@ -128,20 +130,21 @@ async def run(args):
     registry = build_registry(test)
     app_capture, speaker, list_sources = await asyncio.to_thread(audio_extras, registry, test)
     store = ChannelStore(None, TEST_CHANNELS, test_mode=True) if test else ChannelStore(config_path(), DEFAULT_CHANNELS)
-    manager = ChannelManager(loop, socket.gethostname(), store, audio_source_factory(registry),
+    pc_name = getattr(args, "name", None) or socket.gethostname()
+    manager = ChannelManager(loop, pc_name, store, audio_source_factory(registry),
                              test_mode=test, app_capture=app_capture)
     pairing = Pairing(None if test else data_path("devices.json"))      # test mode forgets pairings on exit
     door = Door("open" if args.open_door else "ask", home=lambda request: pairing.device_for(request) is not None)
     services = ServiceRegistry([AudioService(manager, speaker, list_sources), SystemService(loop, registry),
                                 door, pairing, FilesService(pairing, args.share_dir)])
     urls = [f"http://{ip}:{args.port}" for ip in lan_ips()]
-    mdns = local_name(socket.gethostname())
+    mdns = "" if getattr(args, "no_name_url", False) else local_name(socket.gethostname())   # phones don't answer .local
     name_url = f"http://{mdns}:{args.port}" if mdns else ""
 
     pc = socket.gethostname().lower()
     hosts = {pc, pc.split(".")[0], pc.split(".")[0] + ".local"}    # http://my-pc:8765 and http://my-pc.local:8765
     shown = ([name_url] if name_url else []) + urls                 # the control page lists the name first
-    app = create_app(services, {"name": socket.gethostname().split(".")[0]}, shown, hosts)
+    app = create_app(services, {"name": pc_name.split(".")[0]}, shown, hosts)
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     try:
@@ -154,8 +157,8 @@ async def run(args):
 
     print_banner(args.port, test, urls, name_url)
     try:
-        while True:                     # sleep in a loop so Ctrl+C works on Windows
-            await asyncio.sleep(1)
+        while not STOP.is_set():        # sleep in a loop so Ctrl+C works on Windows
+            await asyncio.sleep(0.5)
     finally:
         services.shutdown()
         await runner.cleanup()

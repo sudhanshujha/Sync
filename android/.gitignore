@@ -1,0 +1,8 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+# copied from the repo root at build time
+app/src/main/python/
+app/src/main/assets/

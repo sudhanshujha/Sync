@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Wavelength's mark: a wave with three arcs above it. Single colour, for the notification. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="64" android:viewportHeight="40">
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M2,30 C10,30 14,22 21,22 C28,22 28,33 32,33 C36,33 36,22 43,22 C50,22 54,30 62,30" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M27.5,17 A5,5 0 0,1 36.5,17 M23,11 A11,11 0 0,1 41,11 M19,6 A16,16 0 0,1 45,6" />
+</vector>

@@ -36,6 +36,9 @@
   .card { background: var(--card); border-radius: 16px; padding: 18px; box-shadow: 0 1px 0 var(--line) inset, 0 16px 32px -24px rgba(0,0,0,.6); }
   .note { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
   .warn { margin: 12px 0 0; padding: 10px 14px; border-radius: 12px; background: var(--warn-bg); color: var(--warn-fg); font-size: 14px; }
+  .join { display: flex; gap: 16px; align-items: center; }
+  .join img { width: 132px; height: 132px; flex: none; background: #fff; border-radius: 12px; padding: 6px; }
+  @media (max-width: 420px) { .join { flex-direction: column; align-items: stretch; } .join img { width: 200px; height: 200px; align-self: center; } }
   #urls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   #urls p { margin: 0; }
   #urls a {
@@ -152,6 +155,16 @@
   <p class="sub" id="pc">Control page</p>
   <p class="warn" id="error" hidden></p>
 
+  <h2>Guests join here</h2>
+  <div class="card join">
+    <img id="joinQr" alt="QR code guests scan to listen">
+    <div>
+      <p class="note" style="margin:0">Guests on the same Wi-Fi scan this with their camera, or open an address
+        below. If the name doesn't open (some Android phones), use the number one.</p>
+      <div id="urls"></div>
+    </div>
+  </div>
+
   <h2>The door</h2>
   <div class="card">
     <div class="seg" id="doorMode" role="radiogroup" aria-label="Who can listen">
@@ -217,13 +230,6 @@
     <button type="button" class="primary" id="syncBtn">Sync the room</button>
     <p class="note" id="syncResult" aria-live="polite"></p>
     <ul class="people" id="syncList" hidden></ul>
-  </div>
-
-  <h2>Listen on other devices</h2>
-  <div class="card">
-    <p class="note" style="margin:0">On a phone, tablet or computer on the same Wi-Fi, open the first address.
-      If it doesn't open (some Android phones), use the number one.</p>
-    <div id="urls"></div>
   </div>
 
   <h2>This laptop</h2>
@@ -320,6 +326,11 @@
       var p = node('p');
       p.appendChild(link);
       urls.appendChild(p);
+    }
+    var join = shareBase();
+    if ($('joinQr').getAttribute('data-for') !== join) {
+      $('joinQr').setAttribute('data-for', join);
+      $('joinQr').src = '/api/qr.svg?text=' + encodeURIComponent(join + '/');
     }
 
     var silence = $('silence');
