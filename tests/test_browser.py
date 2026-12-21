@@ -85,6 +85,7 @@ def test_control_page_adds_and_deletes_a_channel(server, browser):
     errors = watch_errors(page)
     page.on("dialog", lambda d: d.accept())
     page.goto(server + "/control")
+    page.click(".tabs button[data-tab=setup]")               # channels live under Setup
     page.wait_for_selector("#channels li")
     assert page.locator("#channels li").count() == 2
     assert page.is_disabled("#silence")                      # test-tone mode has no speaker switch
@@ -121,6 +122,7 @@ def test_two_devices_form_a_synced_stereo_pair(server, browser):
     assert abs(a["syncErr"]) < 5 and abs(b["syncErr"]) < 5
     ea, eb = [p.evaluate("wavelength.serverToEpoch(1e7)") for p in pages]
     assert abs(ea - eb) < 3, f"clock sync disagrees by {ea - eb:.1f} ms"
+    pages[0].click("summary:has-text('Speaker')")        # the speaker setting is folded away
     pages[0].click("#roleSeg button[data-role=both]")    # override: the pair breaks
     for page in pages:                                   # each page's role message can sit behind its own audio
         page.wait_for_function("wavelength.state().role === 'both'", timeout=5000)

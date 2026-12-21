@@ -37,6 +37,26 @@
   .note { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
   .warn { margin: 12px 0 0; padding: 10px 14px; border-radius: 12px; background: var(--warn-bg); color: var(--warn-fg); font-size: 14px; }
   .join { display: flex; gap: 16px; align-items: center; }
+  .join-lead { margin: 0; font-size: 17px; }
+  #urls p.alt { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+  #urls p.alt a { font-size: 12px; padding: 2px 8px; }
+  /* the live bar: what's happening right now, and the one thing that needs the host */
+  .live { position: sticky; top: 8px; z-index: 5; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+          margin: 18px 0 0; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--card) 92%, transparent);
+          backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 1px 0 var(--line) inset, 0 10px 24px -16px rgba(0,0,0,.7); }
+  .live-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
+  .live.on .live-dot { background: var(--accent); box-shadow: 0 0 0 4px rgba(var(--accent-rgb), .18); }
+  .live-text { flex: 1 1 200px; min-width: 0; }
+  .live-text span { color: var(--muted); font-size: 14px; }
+  .live-knock { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border-radius: 999px; background: var(--warn-bg); color: var(--warn-fg); font-size: 14px; font-weight: 600; }
+  .live-knock[hidden] { display: none; }
+  .tabs { display: flex; gap: 6px; margin: 14px 0 0; padding: 4px; border-radius: 14px; background: var(--surface-2); }
+  .tabs button { flex: 1; padding: 10px 8px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: inherit; font-weight: 700; cursor: pointer; }
+  .tabs button[aria-selected=true] { background: var(--card); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+  .tabs .badge { display: inline-block; min-width: 18px; margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: var(--accent-fg); font-size: 12px; }
+  .tabs .badge[hidden] { display: none; }
+  .tab-panel[hidden] { display: none; }
+  .tab-panel > h2:first-child { margin-top: 22px; }
   .join-code { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); }
   .join-code[hidden] { display: none; }
   .join-code .digits { font: 800 34px/1.1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .12em; color: var(--accent); }
@@ -174,12 +194,28 @@
   <p class="sub" id="pc">Control page</p>
   <p class="warn" id="error" hidden></p>
 
+  <div class="live" id="liveBar" aria-live="polite">
+    <span class="live-dot" id="liveDot"></span>
+    <span class="live-text"><strong id="liveTitle">Starting…</strong> <span id="liveSub"></span></span>
+    <span class="live-knock" id="liveKnock" hidden>
+      <span id="liveKnockText"></span>
+      <button type="button" class="primary" id="liveLetIn">Let in</button>
+    </span>
+  </div>
+
+  <nav class="tabs" role="tablist" aria-label="Control page sections">
+    <button type="button" role="tab" data-tab="party">Party <span class="badge" id="badge-party" hidden></span></button>
+    <button type="button" role="tab" data-tab="talk">Requests &amp; chat <span class="badge" id="badge-talk" hidden></span></button>
+    <button type="button" role="tab" data-tab="setup">Setup</button>
+  </nav>
+
+  <section class="tab-panel" id="tab-party" data-tab="party" role="tabpanel" aria-label="Party">
   <h2>Guests join here</h2>
   <div class="card join">
     <img id="joinQr" alt="QR code guests scan to listen">
     <div>
-      <p class="note" style="margin:0">Guests on the same Wi-Fi scan this with their camera, or open an address
-        below. If the name doesn't open (some Android phones), use the number one.</p>
+      <p class="join-lead"><strong>Phones:</strong> point the camera at this code.</p>
+      <p class="note" style="margin:4px 0 0">They need to be on the same Wi-Fi as this laptop. Or open:</p>
       <div id="urls"></div>
     </div>
   </div>
@@ -217,6 +253,25 @@
     <ul class="people" id="guests"></ul>
   </div>
 
+  <h2>Speakers</h2>
+  <div class="card">
+    <p class="note" style="margin:0 0 4px">Every device that's listening. Set each one's volume from here, or mute it.</p>
+    <ul class="speakers" id="speakers"></ul>
+  </div>
+
+  <h2>Sync the room</h2>
+  <div class="card">
+    <p class="note" style="margin:0 0 12px">Every listening device plays a short tick in turn. This laptop's microphone
+      hears how early or late each one is and lines them all up, so they sound like one speaker. Keep the room
+      fairly quiet for a few seconds. Nothing is recorded.</p>
+    <button type="button" class="primary" id="syncBtn">Sync the room</button>
+    <p class="note" id="syncResult" aria-live="polite"></p>
+    <ul class="people" id="syncList" hidden></ul>
+  </div>
+
+  </section>
+
+  <section class="tab-panel" id="tab-talk" data-tab="talk" role="tabpanel" aria-label="Requests and chat">
   <h2>Song requests</h2>
   <div class="card">
     <p class="note" style="margin:0 0 6px">Guests ask for songs from their phones and vote. Most wanted is on top.
@@ -236,12 +291,9 @@
     </form>
   </div>
 
-  <h2>Speakers</h2>
-  <div class="card">
-    <p class="note" style="margin:0 0 4px">Every device that's listening. Set each one's volume from here, or mute it.</p>
-    <ul class="speakers" id="speakers"></ul>
-  </div>
+  </section>
 
+  <section class="tab-panel" id="tab-setup" data-tab="setup" role="tabpanel" aria-label="Setup">
   <h2>Your devices</h2>
   <div class="card">
     <p class="note" style="margin:0 0 12px">Pair your own phone and laptops once. Paired devices skip the door and can send
@@ -266,16 +318,6 @@
       <a class="btn-link" href="/files" target="_blank" rel="noopener">Home drive page</a>
     </div>
     <p class="note" id="folderNote"></p>
-  </div>
-
-  <h2>Sync the room</h2>
-  <div class="card">
-    <p class="note" style="margin:0 0 12px">Every listening device plays a short tick in turn. This laptop's microphone
-      hears how early or late each one is and lines them all up, so they sound like one speaker. Keep the room
-      fairly quiet for a few seconds. Nothing is recorded.</p>
-    <button type="button" class="primary" id="syncBtn">Sync the room</button>
-    <p class="note" id="syncResult" aria-live="polite"></p>
-    <ul class="people" id="syncList" hidden></ul>
   </div>
 
   <h2>This laptop</h2>
@@ -309,6 +351,8 @@
     <dl class="specs" id="specs"><dt>Loading…</dt><dd></dd></dl>
     <ul id="adapters" aria-label="What this device can share"></ul>
   </div>
+  </section>
+
 </main>
 
 <script src="/knock-tone.js"></script>
@@ -367,12 +411,14 @@
     var urls = $('urls');
     clear(urls);
     for (var i = 0; i < state.listenUrls.length; i++) {
-      var link = node('a', '', state.listenUrls[i]);
+      var link = node('a', '', state.listenUrls[i].replace(/^https?:\/\//, ''));
       link.href = state.listenUrls[i];
-      var p = node('p');
+      var p = node('p', i ? 'alt' : '');
+      if (i) p.appendChild(document.createTextNode('Not opening? Try '));
       p.appendChild(link);
       urls.appendChild(p);
     }
+    renderLive();
     var join = shareBase();
     if ($('joinQr').getAttribute('data-for') !== join) {
       $('joinQr').setAttribute('data-for', join);
@@ -559,6 +605,8 @@
       li.appendChild(acts);
       return li;
     }
+    talkBadges.requests = d.waiting.length;
+    showTalkBadge();
     if (d.playing) list.appendChild(row(d.playing, true));
     d.waiting.forEach(function (r) { list.appendChild(row(r, false)); });
     if (!d.playing && !d.waiting.length) list.appendChild(node('li', 'empty', 'No requests yet. Guests ask from the listening page.'));
@@ -567,6 +615,12 @@
   function renderChat(d) {
     var log = $('chatLog');
     if (!log || !d) return;
+    var others = d.messages.filter(function (m) { return !m.host; });
+    var newest = others.length ? others[others.length - 1].seq : 0;
+    if (currentTab === 'talk') chatSeen = newest;
+    else if (chatSeen === null) chatSeen = newest;          // what was there before this page opened counts as seen
+    talkBadges.chat = others.filter(function (m) { return m.seq > chatSeen; }).length;
+    showTalkBadge();
     var key = JSON.stringify(d.messages.map(function (m) { return [m.id, m.reactions]; }));
     if (key === renderChat.key) return;
     renderChat.key = key;
@@ -742,6 +796,7 @@
       modeButtons[i].setAttribute('aria-checked', modeButtons[i].getAttribute('data-mode') === d.mode ? 'true' : 'false');
     }
     renderJoinCode(d);
+    renderLive();
     $('doorNote').textContent = DOOR_NOTES[d.mode] + (d.mode === 'open' && d.anonymous
       ? ' ' + d.anonymous + (d.anonymous === 1 ? ' device is' : ' devices are') + ' listening without knocking.' : '');
 
@@ -777,6 +832,49 @@
     if (!d.guests.length) guests.appendChild(node('li', 'empty', 'No guests yet.'));
     $('guestsTitle').textContent = 'In the party' + (d.guests.length ? ' (' + d.guests.length + ')' : '');
   }
+
+  // ---- tabs: Party (getting people in, and how they hear), Requests & chat, Setup (rarely touched)
+  var currentTab = 'party', talkBadges = { requests: 0, chat: 0 }, chatSeen = null;
+  try { currentTab = localStorage.getItem('wl.hostTab') || 'party'; } catch (e) { /* private mode */ }
+  function showTab(tab) {
+    currentTab = tab;
+    try { localStorage.setItem('wl.hostTab', tab); } catch (e) { /* private mode */ }
+    var panels = document.querySelectorAll('.tab-panel'), tabs = document.querySelectorAll('.tabs button');
+    for (var i = 0; i < panels.length; i++) panels[i].hidden = panels[i].getAttribute('data-tab') !== tab;
+    for (i = 0; i < tabs.length; i++) tabs[i].setAttribute('aria-selected', tabs[i].getAttribute('data-tab') === tab ? 'true' : 'false');
+    if (tab === 'talk') { renderChat.key = null; refreshChat(); }
+    renderLive(); showTalkBadge();
+  }
+  document.querySelector('.tabs').addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('button[data-tab]');
+    if (b) showTab(b.getAttribute('data-tab'));
+  });
+  function badge(id, n) { var b = $(id); b.hidden = !n; b.textContent = n; }
+  function showTalkBadge() { badge('badge-talk', currentTab === 'talk' ? 0 : talkBadges.requests + talkBadges.chat); }
+
+  // ---- the live bar: is sound going out, to how many, and who is waiting at the door
+  function renderLive() {
+    if (!state) return;
+    var n = 0;
+    state.channels.forEach(function (ch) { n += ch.listeners.length; });
+    var waiting = (lastLobby && lastLobby.waiting) || [];
+    $('liveBar').className = 'live' + (n ? ' on' : '');
+    $('liveTitle').textContent = n ? 'Live' : 'Ready';
+    $('liveSub').textContent = n ? '· playing to ' + n + (n === 1 ? ' device' : ' devices')
+      : '· nobody listening yet. Guests scan the code below.';
+    $('liveKnock').hidden = !waiting.length;
+    badge('badge-party', currentTab === 'party' ? 0 : waiting.length);
+    if (waiting.length) {
+      var v = waiting[0];
+      $('liveKnockText').textContent = v.emoji + ' ' + v.name + ' is knocking' + (v.heard ? ' ✓' : '') +
+        (waiting.length > 1 ? ' (+' + (waiting.length - 1) + ' more)' : '');
+      $('liveLetIn').setAttribute('data-id', v.id);
+    }
+  }
+  $('liveLetIn').addEventListener('click', function () {
+    var id = this.getAttribute('data-id');
+    if (id) doorAction('/api/lobby/' + id + '/admit');
+  });
 
   // The join code, for a laptop that can't scan the QR code. Shown only while guests have to knock.
   function renderJoinCode(d) {
@@ -1083,6 +1181,7 @@
   refreshDevices();
   setInterval(function () { if (!pairing.timer) refreshDevices(); }, 5000);
 
+  showTab(currentTab);
   refreshDoor();
   setInterval(refreshDoor, 1000);
   refresh();
