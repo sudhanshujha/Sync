@@ -28,7 +28,10 @@ from aiohttp import web
 from ...core.http import NotFound, local_only, same_origin
 from ...core.services import Service
 from ...core.trust import LOCAL
-from .drive import MAX_CHECK, BackupIndex, month_folder, sha256_of, taken_at, thumbnail
+from .search import Index
+from .shares import Shares, how_to_show
+from .drive import (MAX_CHECK, MAX_SENT_THUMB, BackupIndex, month_folder, save_sent_thumbnail, sha256_of, taken_at,
+                    thumbnail, video_thumbnail)
 
 log = logging.getLogger("wavelength")
 
@@ -66,10 +69,12 @@ class FilesService(Service):
     version = 1
     trust = LOCAL            # no streams; its HTTP routes check pairing themselves
 
-    def __init__(self, pairing, folder=None):
-        self.pairing = pairing
+    def __init__(self, pairing, folder=None, door=None):
+        self.pairing, self.door = pairing, door
         self.folder = os.path.realpath(folder or default_folder())
         self._locks = {}                    # one backup index write at a time per device
+        self.index = Index()
+        self.shares = Shares()
 
     # ---- paths
     def _ensure(self):
@@ -118,9 +123,15 @@ class FilesService(Service):
     def routes(self):
         return [("GET", "/files", self.page),
                 ("GET", "/api/files", self.api_list),
+                ("GET", "/api/files/search", self.api_search),
+                ("GET", "/api/shares", self.api_shares),
+                ("POST", "/api/shares", self.api_share),
+                ("POST", "/api/shares/{id}/stop", self.api_unshare),
+                ("GET", "/shared/{id}", self.api_shared),
                 ("POST", "/api/files", self.api_upload),
                 ("GET", "/files/raw/{path:.+}", self.api_raw),
                 ("GET", "/files/thumb/{path:.+}", self.api_thumb),
+                ("POST", "/files/thumb/{path:.+}", self.api_thumb_sent),
                 ("GET", "/api/drive/summary", self.api_summary),
                 ("POST", "/api/drive/check", self.api_check),
                 ("POST", "/api/drive/backup", self.api_backup),
@@ -146,6 +157,69 @@ class FilesService(Service):
                                   "items": items[offset:offset + limit]},
                                  headers={"Cache-Control": "no-store"})
 
+    async def api_search(self, request):
+        self.pairing.require(request)
+        q = request.query.get("q", "")[:200]
+        result = await asyncio.to_thread(lambda: self.index.search(self.folder, self.listing(), q))
+        return web.json_response({"query": q, **result}, headers={"Cache-Control": "no-store"})
+
+    # ---- sharing with the party, to view
+    def _owner(self, request):
+        """(key, name) for the host or a paired device; 403 for anyone else."""
+        dev = self.pairing.require(request)
+        return ("host", "The host") if dev is None else ("d:" + dev.id, dev.name)
+
+    def _guest(self, request):
+        from ...core.party import member
+        try:
+            return member(request, self.door, self.pairing, "The host")
+        except PermissionError as e:
+            raise web.HTTPForbidden(text=str(e))
+
+    async def api_shares(self, request):
+        who = self._guest(request)
+        return web.json_response({"shares": self.shares.listing(who[0])}, headers={"Cache-Control": "no-store"})
+
+    async def api_share(self, request):
+        key, name = self._owner(request)
+        if not same_origin(request):
+            raise web.HTTPForbidden(text="Cross-site request refused.")
+        try:
+            rel = str((await request.json()).get("path") or "")
+            share = self.shares.add(rel, self.resolve(rel), key, name)
+        except NotFound:
+            raise web.HTTPNotFound(text="No such file")
+        except ValueError as e:
+            return web.json_response({"error": str(e)}, status=400)
+        return web.json_response(share.public(key), status=201)
+
+    async def api_unshare(self, request):
+        key, _ = self._owner(request)
+        if not same_origin(request):
+            raise web.HTTPForbidden(text="Cross-site request refused.")
+        try:
+            self.shares.remove(request.match_info["id"], key)
+        except PermissionError as e:
+            return web.json_response({"error": str(e)}, status=403)
+        return web.json_response({"shares": self.shares.listing(key)})
+
+    async def api_shared(self, request):
+        """Open a shared file in the browser. Shown, never sent as a download."""
+        self._guest(request)
+        share = self.shares.get(request.match_info["id"])
+        if share is None or not os.path.isfile(share.real):
+            raise web.HTTPNotFound(text="That isn't shared any more")
+        safe = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store",
+                "Content-Disposition": f"inline; filename*=UTF-8''{_quote(os.path.basename(share.real))}"}
+        if how_to_show(share.real) == "text":
+            text = await asyncio.to_thread(self.shares.text_of, share)
+            return web.Response(text=text or "(This file has no text to show.)", content_type="text/plain",
+                                charset="utf-8", headers={**safe, "Content-Security-Policy": "sandbox"})
+        ctype = mimetypes.guess_type(share.real)[0] or "application/octet-stream"
+        if share.real.lower().endswith(".mov"):
+            ctype = "video/quicktime"
+        return web.FileResponse(share.real, headers={**safe, "Content-Type": ctype})   # answers Range: seeks
+
     async def api_raw(self, request):
         self.pairing.require(request)
         try:
@@ -157,6 +231,8 @@ class FilesService(Service):
             ctype = "video/quicktime"
         headers = {"Cache-Control": "private, max-age=3600", "Content-Type": ctype,
                    "X-Content-Type-Options": "nosniff"}
+        if ctype.split("/")[0] not in ("image", "video", "audio") and ctype != "application/pdf" or ctype == "image/svg+xml":
+            headers["Content-Security-Policy"] = "sandbox"      # an .html or .svg on the drive can't run scripts here
         if request.query.get("download"):
             headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{_quote(os.path.basename(path))}"
         return web.FileResponse(path, headers=headers)          # answers Range requests, so videos seek
@@ -315,13 +391,36 @@ class FilesService(Service):
             path = self.resolve(request.match_info["path"])
         except NotFound:
             raise web.HTTPNotFound(text="No such file")
-        if kind_of(path) != "image":
-            raise web.HTTPNotFound(text="Only photos have thumbnails")
-        thumb = await asyncio.to_thread(thumbnail, self.folder, path, request.match_info["path"])
+        kind = kind_of(path)
+        if kind not in ("image", "video"):
+            raise web.HTTPNotFound(text="Only photos and videos have thumbnails")
+        make = thumbnail if kind == "image" else video_thumbnail
+        thumb = await asyncio.to_thread(make, self.folder, path, request.match_info["path"])
         if thumb is None:
-            raise web.HTTPNotFound(text="No thumbnail for this photo")      # the page shows the full image
+            # the page shows the full image, or grabs a frame from the video and sends it (api_thumb_sent)
+            raise web.HTTPNotFound(text="No thumbnail yet")
         return web.FileResponse(thumb, headers={"Cache-Control": "private, max-age=86400",
                                                 "Content-Type": "image/jpeg", "X-Content-Type-Options": "nosniff"})
+
+    async def api_thumb_sent(self, request):
+        """A paired browser grabbed a frame from a video that has no thumbnail yet; keep it for everyone."""
+        self.pairing.require(request)
+        if not same_origin(request):
+            raise web.HTTPForbidden(text="Cross-site request refused.")
+        try:
+            path = self.resolve(request.match_info["path"])
+        except NotFound:
+            raise web.HTTPNotFound(text="No such file")
+        if kind_of(path) != "video":
+            raise web.HTTPBadRequest(text="Only videos take a sent thumbnail")
+        if request.content_length is not None and request.content_length > MAX_SENT_THUMB:
+            raise web.HTTPRequestEntityTooLarge(max_size=MAX_SENT_THUMB, actual_size=request.content_length)
+        data = await request.content.read(MAX_SENT_THUMB + 1)
+        try:
+            await asyncio.to_thread(save_sent_thumbnail, self.folder, path, request.match_info["path"], data)
+        except ValueError as e:
+            return web.json_response({"error": str(e)}, status=400)
+        return web.json_response({"ok": True}, status=201)
 
     async def api_delete(self, request):
         dev = self.pairing.require(request)
@@ -336,6 +435,7 @@ class FilesService(Service):
             return web.json_response({"error": "Only the device that sent a file, or the host, can delete it."},
                                      status=403)
         send_to_trash(path)
+        self.shares.forget(request.match_info["path"])
         return web.json_response({"ok": True})
 
     @local_only

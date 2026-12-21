@@ -34,6 +34,11 @@ Every way sound can move between your devices today, and how to check each one.
 | 27 | Everyone in the party chats and reacts; the host can remove messages or clear the chat | Listening page → **Party chat**; control page → **Party chat** | New, test it |
 | 28 | A laptop joins by typing the 6-digit code from the host's screen | Laptop browser → host address → **Join code** | New, test it |
 | 29 | Everyone watches a movie together, in step: the host picks a video from the home drive and plays, pauses and seeks for all | Control page → **Watch together**; listening page → **Watch**; a projector or TV opens `/watch` | New, test it: use an .mp4, which plays on every phone |
+| 30 | The host makes a trusted guest co-host; they let people in and run the movie from their phone | Control page → guest → **Make co-host**; their page shows **You're a co-host** | New, test it |
+| 31 | Video tiles on the home drive show a frame from the video | Home drive page → **Videos** | New, test it: made on a Mac for .mp4 and .mov, otherwise by the first browser that shows it |
+| 32 | Find anything on the drive: names, and words inside text, Word, Excel and PowerPoint files | Home drive page → **Find anything** | New, test it |
+| 33 | Share a file with the party to view, without copying it to their phones | Home drive page → open a file → **Share with the party**; guests see **Shared with you** | New, test it |
+| 34 | The host picks what to do from a list instead of hunting for buttons | Control page → **What do you want to do?** or ⌘K / Ctrl K | New, test it |
 
 ## How to run the new ones
 

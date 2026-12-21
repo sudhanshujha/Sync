@@ -27,6 +27,7 @@ import time
 from aiohttp import web
 
 from .http import NotFound, is_local, local_only, read_json, same_origin
+from .party import hosts_only
 from .services import Service
 from .trust import LOCAL
 
@@ -90,18 +91,20 @@ class Visitor:
         self.status = "waiting"         # waiting, admitted, declined, removed
         self.heard_at = None
         self.by_code = False
+        self.cohost = False
         self.knocked_at = self.changed_at = now
 
     def public(self) -> dict:
         """For the host's lobby."""
         return {"id": self.id, "name": self.name, "emoji": self.emoji, "device": self.device, "ip": self.ip,
                 "status": self.status, "heard": self.heard_at is not None, "knockedAt": self.knocked_at,
-                "byCode": self.by_code}
+                "byCode": self.by_code, "cohost": self.cohost}
 
     def own(self) -> dict:
         """For the guest's own page."""
         return {"name": self.name, "emoji": self.emoji, "status": self.status, "heard": self.heard_at is not None,
-                "code": list(self.code) if self.status == "waiting" else None}
+                "code": list(self.code) if self.status == "waiting" else None,
+                "cohost": self.cohost and self.status == "admitted"}
 
 
 class Door(Service):
@@ -134,6 +137,18 @@ class Door(Service):
             return True
         visitor = self.visitor_for(request)
         return visitor is not None and visitor.status == "admitted"
+
+    def is_cohost(self, request) -> bool:
+        visitor = self.visitor_for(request)
+        return visitor is not None and visitor.status == "admitted" and visitor.cohost
+
+    def set_cohost(self, vid, on=True):
+        visitor = self._get(vid)
+        if on and visitor.status != "admitted":
+            raise ValueError(f"Let {visitor.name} in first")
+        visitor.cohost = bool(on)
+        log.info("%s %s co-host", visitor.name, "is now" if on else "is no longer")
+        return visitor
 
     def track(self, request, ws):
         if not is_local(request):
@@ -279,7 +294,7 @@ class Door(Service):
 
     def remove(self, vid):
         visitor = self._get(vid)
-        visitor.status, visitor.changed_at = "removed", self.now()
+        visitor.status, visitor.changed_at, visitor.cohost = "removed", self.now(), False
         self._close([ws for ws, v in self._sockets.items() if v is visitor], CLOSE_REMOVED, "Removed by the host")
         log.info("Removed %s", visitor.name)
         return visitor
@@ -320,6 +335,8 @@ class Door(Service):
                 ("POST", "/api/lobby/admit-heard", self.api_admit_heard),
                 ("POST", "/api/join-code/new", self.api_new_join_code),
                 ("POST", "/api/guests/{id}/remove", self.api_remove),
+                ("POST", "/api/guests/{id}/cohost", self.api_cohost),
+                ("POST", "/api/guests/{id}/uncohost", self.api_uncohost),
                 ("POST", "/api/presence", self.api_presence)]
 
     # guest side
@@ -347,21 +364,21 @@ class Door(Service):
         return resp
 
     # host side
-    @local_only
+    @hosts_only
     async def api_lobby(self, request):
         return web.json_response(self.lobby())
 
-    @local_only
+    @hosts_only
     async def api_mode(self, request):
         self.set_mode((await read_json(request)).get("mode"))
         return web.json_response(self.lobby())
 
-    @local_only
+    @hosts_only
     async def api_admit(self, request):
         self.admit(request.match_info["id"])
         return web.json_response(self.lobby())
 
-    @local_only
+    @hosts_only
     async def api_decline(self, request):
         self.decline(request.match_info["id"])
         return web.json_response(self.lobby())
@@ -378,9 +395,22 @@ class Door(Service):
         self.new_join_code()
         return web.json_response(self.lobby())
 
-    @local_only
+    @hosts_only
     async def api_remove(self, request):
-        self.remove(request.match_info["id"])
+        target = self._get(request.match_info["id"])
+        if target.cohost and not is_local(request):
+            raise ValueError("Only the host can remove a co-host")
+        self.remove(target.id)
+        return web.json_response(self.lobby())
+
+    @local_only
+    async def api_cohost(self, request):
+        self.set_cohost(request.match_info["id"], True)
+        return web.json_response(self.lobby())
+
+    @local_only
+    async def api_uncohost(self, request):
+        self.set_cohost(request.match_info["id"], False)
         return web.json_response(self.lobby())
 
     @local_only

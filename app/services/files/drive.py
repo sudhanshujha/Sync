@@ -105,13 +105,80 @@ def sha256_of(path):
     return h.hexdigest()
 
 
-def thumbnail(folder, path, rel):
-    """Path of a cached JPEG thumbnail for the image at `path`, or None if it can't be made."""
+MAX_SENT_THUMB = 400 * 1024
+QUICK_LOOK_VIDEO = {".mp4", ".mov", ".m4v"}       # what a Mac's Quick Look reliably draws; it can hang on others
+
+
+def thumb_path(folder, path, rel):
+    """Where the thumbnail for this version of the file is cached (a new one if the file changes)."""
     st = os.stat(path)
     name = hashlib.sha1(f"{rel}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest() + ".jpg"
     thumbs = os.path.join(meta_dir(folder), "thumbs")
     os.makedirs(thumbs, exist_ok=True)
-    out = os.path.join(thumbs, name)
+    return os.path.join(thumbs, name)
+
+
+def video_thumbnail(folder, path, rel):
+    """A cached frame from the video at `path`: made here with Quick Look on a Mac, otherwise one a browser sent
+    (save_sent_thumbnail). None if there is none yet."""
+    out = thumb_path(folder, path, rel)
+    if os.path.isfile(out):
+        return out
+    failed = out + ".none"
+    if (sys.platform != "darwin" or not shutil.which("qlmanage") or os.path.exists(failed)
+            or os.path.splitext(path)[1].lower() not in QUICK_LOOK_VIDEO):
+        return None
+    tmpdir = out + ".ql"
+    try:
+        os.makedirs(tmpdir, exist_ok=True)
+        subprocess.run(["qlmanage", "-t", "-s", str(THUMB_PX), "-o", tmpdir, path],
+                       check=True, capture_output=True, timeout=10)
+        made = [os.path.join(tmpdir, f) for f in os.listdir(tmpdir) if f.endswith(".png")]
+        if not made:
+            raise OSError("Quick Look made no picture")
+        try:
+            from PIL import Image
+            with Image.open(made[0]) as im:
+                im.convert("RGB").save(out + ".tmp.jpg", "JPEG", quality=76)
+        except Exception:
+            subprocess.run(["sips", "-s", "format", "jpeg", made[0], "--out", out + ".tmp.jpg"],
+                           check=True, capture_output=True, timeout=20)
+        os.replace(out + ".tmp.jpg", out)
+        return out
+    except (OSError, subprocess.SubprocessError):
+        try:
+            open(failed, "w").close()          # don't try again; a browser will send a frame instead
+        except OSError:
+            pass
+        return None
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def save_sent_thumbnail(folder, path, rel, data):
+    """Keep a frame a browser grabbed from the video. Only a real JPEG is kept, re-encoded when Pillow is here."""
+    if not data or len(data) > MAX_SENT_THUMB or not data.startswith(b"\xff\xd8\xff"):
+        raise ValueError("Send a JPEG under 400 KB")
+    out = thumb_path(folder, path, rel)
+    tmp = out + ".tmp.jpg"
+    try:
+        from PIL import Image
+        import io
+        with Image.open(io.BytesIO(data)) as im:
+            im.thumbnail((THUMB_PX, THUMB_PX))
+            im.convert("RGB").save(tmp, "JPEG", quality=76)
+    except ImportError:
+        with open(tmp, "wb") as f:
+            f.write(data)
+    except Exception:
+        raise ValueError("That isn't a picture")
+    os.replace(tmp, out)
+    return out
+
+
+def thumbnail(folder, path, rel):
+    """Path of a cached JPEG thumbnail for the image at `path`, or None if it can't be made."""
+    out = thumb_path(folder, path, rel)
     if os.path.isfile(out):
         return out
     tmp = out + ".tmp.jpg"

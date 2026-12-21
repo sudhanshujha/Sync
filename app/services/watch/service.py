@@ -15,7 +15,7 @@ import time
 from aiohttp import web
 
 from app.core.http import NotFound, local_only, read_json, same_origin
-from app.core.party import member
+from app.core.party import can_host, hosts_only, member
 from app.core.services import Service
 from app.core.trust import LOCAL
 from app.services.files.service import kind_of
@@ -112,11 +112,15 @@ class WatchService(Service):
         self.seq += 1
 
     # ---- what screens see
+    def _answer(self):
+        return {**self.public(), "control": True}
+
     def watching(self):
         now = self.now()
         return [{"name": n, "emoji": e} for key, (n, e, t) in self._seen.items() if now - t < SEEN_S]
 
     def public(self, viewer=None):
+        """viewer: who is asking; they count as a screen watching. None for a peek."""
         now = self.now()
         if viewer is not None and self.path:
             self._seen[viewer[0]] = (viewer[1], viewer[2], now)
@@ -158,11 +162,10 @@ class WatchService(Service):
 
     async def api_get(self, request):
         who = self._who(request)
-        if request.query.get("peek"):           # the control page, or a guest's party page: not a screen watching
-            out = self.public()
-            out["host"] = who[0] == "host"
-            return web.json_response(out, headers={"Cache-Control": "no-store"})
-        return web.json_response(self.public(who), headers={"Cache-Control": "no-store"})
+        out = self.public(None if request.query.get("peek") else who)   # peek: the control or party page
+        out["host"] = who[0] == "host"
+        out["control"] = can_host(request, self.door)
+        return web.json_response(out, headers={"Cache-Control": "no-store"})
 
     async def video(self, request):
         self._who(request)
@@ -174,7 +177,7 @@ class WatchService(Service):
         return web.FileResponse(self.real, headers={"Content-Type": ctype, "Cache-Control": "private, max-age=600",
                                                     "X-Content-Type-Options": "nosniff"})   # answers Range: seeks
 
-    @local_only
+    @hosts_only
     async def api_videos(self, request):
         if self.files is None:
             return web.json_response({"videos": [], "folder": None})
@@ -186,30 +189,30 @@ class WatchService(Service):
     async def _body(self, request):
         return await read_json(request) if request.can_read_body else {}
 
-    @local_only
+    @hosts_only
     async def api_start(self, request):
         self.start((await self._body(request)).get("path"))
-        return web.json_response(self.public())
+        return web.json_response(self._answer())
 
-    @local_only
+    @hosts_only
     async def api_play(self, request):
         self.play((await self._body(request)).get("position"))
-        return web.json_response(self.public())
+        return web.json_response(self._answer())
 
-    @local_only
+    @hosts_only
     async def api_pause(self, request):
         self.pause((await self._body(request)).get("position"))
-        return web.json_response(self.public())
+        return web.json_response(self._answer())
 
-    @local_only
+    @hosts_only
     async def api_seek(self, request):
         self.seek((await self._body(request)).get("position"))
-        return web.json_response(self.public())
+        return web.json_response(self._answer())
 
-    @local_only
+    @hosts_only
     async def api_stop(self, request):
         self.stop()
-        return web.json_response(self.public())
+        return web.json_response(self._answer())
 
     async def api_duration(self, request):
         """Any screen in the party reports the length once its player knows it (the host has no video parser)."""
