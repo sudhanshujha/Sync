@@ -1,8 +1,10 @@
-"""FilesService: one shared folder on the host ("Wavelength Shared" in the home folder).
+"""FilesService: the home drive, one shared folder on the host ("Wavelength Shared" in the home folder).
 
 Paired Home devices (and the PC itself) can:
-- send photos, videos and other files to it; each device's files land in "From <device name>"
-- list what's in it, newest first
+- back up photos and videos, so the phone can free up space (see drive.py); backups land in
+  "From <device name>/<YYYY-MM>", and what's already there is skipped
+- send other files to it; each device's files land in "From <device name>"
+- list what's in it, newest first, a page at a time, with small thumbnails
 - open any file, with byte ranges, so a video plays and seeks at once instead of downloading first
 
 Guests on the Wi-Fi get 403. Paths can never leave the folder: names are cleaned, ".." and hidden files are refused,
@@ -10,10 +12,12 @@ and every resolved path is checked to be inside the folder (so a symlink can't p
 """
 
 import asyncio
+import hashlib
 import logging
 import mimetypes
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -24,12 +28,14 @@ from aiohttp import web
 from ...core.http import NotFound, local_only, same_origin
 from ...core.services import Service
 from ...core.trust import LOCAL
+from .drive import MAX_CHECK, BackupIndex, month_folder, sha256_of, taken_at, thumbnail
 
 log = logging.getLogger("wavelength")
 
 MAX_FILE_BYTES = 8 * 1024 ** 3          # 8 GB: a long 4K phone video
 KEEP_FREE_BYTES = 1024 ** 3             # never fill the disk: leave 1 GB
-MAX_LIST = 2000
+MAX_LIST = 100_000          # files walked; pages of at most MAX_PAGE go to the browser
+MAX_PAGE = 2000
 MAX_DEPTH = 3
 CHUNK = 1024 * 1024
 IMAGE = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif", ".avif", ".bmp"}
@@ -63,6 +69,7 @@ class FilesService(Service):
     def __init__(self, pairing, folder=None):
         self.pairing = pairing
         self.folder = os.path.realpath(folder or default_folder())
+        self._locks = {}                    # one backup index write at a time per device
 
     # ---- paths
     def _ensure(self):
@@ -113,6 +120,10 @@ class FilesService(Service):
                 ("GET", "/api/files", self.api_list),
                 ("POST", "/api/files", self.api_upload),
                 ("GET", "/files/raw/{path:.+}", self.api_raw),
+                ("GET", "/files/thumb/{path:.+}", self.api_thumb),
+                ("GET", "/api/drive/summary", self.api_summary),
+                ("POST", "/api/drive/check", self.api_check),
+                ("POST", "/api/drive/backup", self.api_backup),
                 ("DELETE", "/api/files/{path:.+}", self.api_delete),
                 ("POST", "/api/files/open-folder", self.api_open_folder)]
 
@@ -126,7 +137,13 @@ class FilesService(Service):
     async def api_list(self, request):
         self.pairing.require(request)
         items = await asyncio.to_thread(self.listing)
-        return web.json_response({"folder": os.path.basename(self.folder), "items": items},
+        try:
+            offset = max(0, int(request.query.get("offset", 0)))
+            limit = min(MAX_PAGE, max(1, int(request.query.get("limit", MAX_PAGE))))
+        except ValueError:
+            raise web.HTTPBadRequest(text="offset and limit are numbers")
+        return web.json_response({"folder": os.path.basename(self.folder), "total": len(items),
+                                  "items": items[offset:offset + limit]},
                                  headers={"Cache-Control": "no-store"})
 
     async def api_raw(self, request):
@@ -151,7 +168,7 @@ class FilesService(Service):
         if not request.content_type.startswith("multipart/"):
             return web.json_response({"error": "Send the files as multipart/form-data"}, status=415)
         self._ensure()
-        folder = os.path.join(self.folder, "From " + clean_filename(dev.name if dev else "this PC", "a device"))
+        folder = self._own_folder(dev)
         os.makedirs(folder, exist_ok=True)
         free = shutil.disk_usage(self.folder).free
         total = request.content_length
@@ -168,17 +185,8 @@ class FilesService(Service):
                 continue
             target = self._unique(folder, clean_filename(part.filename))
             tmp = target + ".part"
-            size = 0
             try:
-                with open(tmp, "wb") as f:
-                    while True:
-                        chunk = await part.read_chunk(CHUNK)
-                        if not chunk:
-                            break
-                        size += len(chunk)
-                        if size > MAX_FILE_BYTES:
-                            raise ValueError(f"{part.filename} is bigger than {MAX_FILE_BYTES // 1024 ** 3} GB")
-                        f.write(chunk)
+                size, _ = await self._receive(part, tmp)
                 os.replace(tmp, target)
             except (ValueError, OSError) as e:
                 try:
@@ -186,16 +194,134 @@ class FilesService(Service):
                 except OSError:
                     pass
                 return web.json_response({"error": str(e), "saved": saved}, status=413 if isinstance(e, ValueError) else 500)
-            except BaseException:
-                try:
-                    os.remove(tmp)          # the phone went away mid-upload: don't leave half a file
-                except OSError:
-                    pass
-                raise
             rel = os.path.relpath(target, self.folder).replace(os.sep, "/")
             saved.append({"path": rel, "name": os.path.basename(target), "size": size, "kind": kind_of(target)})
         log.info("Received %d file%s from %s", len(saved), "" if len(saved) == 1 else "s", dev.name if dev else "this PC")
         return web.json_response({"saved": saved}, status=201)
+
+    # ---- home drive
+    def _own_folder(self, dev):
+        return os.path.join(self.folder, "From " + clean_filename(dev.name if dev else "this PC", "a device"))
+
+    async def _receive(self, part, tmp):
+        """Write one uploaded file to tmp, hashing as it goes. Returns (size, sha256). Removes tmp on failure."""
+        size, h = 0, hashlib.sha256()
+        try:
+            with open(tmp, "wb") as f:
+                while True:
+                    chunk = await part.read_chunk(CHUNK)
+                    if not chunk:
+                        break
+                    size += len(chunk)
+                    if size > MAX_FILE_BYTES:
+                        raise ValueError(f"{part.filename} is bigger than {MAX_FILE_BYTES // 1024 ** 3} GB")
+                    h.update(chunk)
+                    f.write(chunk)
+        except BaseException:
+            try:
+                os.remove(tmp)          # the phone went away mid-upload: don't leave half a file
+            except OSError:
+                pass
+            raise
+        return size, h.hexdigest()
+
+    async def api_summary(self, request):
+        """What's on the drive, how much came from this device, and the host's free space."""
+        dev = self.pairing.require(request)
+        items = await asyncio.to_thread(self.listing)
+        mine = clean_filename(dev.name, "a device") if dev else None
+
+        def count(sel):
+            return {"items": len(sel), "photos": sum(i["kind"] == "image" for i in sel),
+                    "videos": sum(i["kind"] == "video" for i in sel), "bytes": sum(i["size"] for i in sel)}
+        self._ensure()
+        disk = shutil.disk_usage(self.folder)
+        return web.json_response({"folder": os.path.basename(self.folder), "all": count(items),
+                                  "mine": count([i for i in items if i["from"] == mine]) if dev else None,
+                                  "free": disk.free, "disk": disk.total},
+                                 headers={"Cache-Control": "no-store"})
+
+    async def api_check(self, request):
+        """Which of these files (by name and size) this device has already backed up."""
+        dev = self.pairing.require(request)
+        if not same_origin(request):
+            raise web.HTTPForbidden(text="Cross-site request refused.")
+        try:
+            files = (await request.json())["files"]
+            if not isinstance(files, list) or len(files) > MAX_CHECK:
+                raise ValueError
+            wanted = [(str(f["name"]), int(f["size"])) for f in files]
+        except Exception:
+            return web.json_response({"error": f'Send {{"files": [{{"name": ..., "size": ...}}]}}, at most {MAX_CHECK}'},
+                                     status=400)
+        index = await asyncio.to_thread(BackupIndex, self.folder, dev.id if dev else "host")
+        have = await asyncio.to_thread(lambda: [index.find(n, s) is not None for n, s in wanted])
+        return web.json_response({"have": have})
+
+    async def api_backup(self, request):
+        """Back up one photo or video. ?modified=<ms> is the file's date on the phone."""
+        dev = self.pairing.require(request)
+        if not same_origin(request):
+            raise web.HTTPForbidden(text="Cross-site request refused.")
+        if not request.content_type.startswith("multipart/"):
+            return web.json_response({"error": "Send the file as multipart/form-data"}, status=415)
+        self._ensure()
+        base = self._own_folder(dev)
+        os.makedirs(base, exist_ok=True)
+        if request.content_length is not None and \
+                request.content_length > shutil.disk_usage(self.folder).free - KEEP_FREE_BYTES:
+            return web.json_response({"error": "The home drive is full. Free up space on the host first."}, status=507)
+        reader = await request.multipart()
+        part = await reader.next()
+        while part is not None and part.filename is None:
+            await part.release()
+            part = await reader.next()
+        if part is None:
+            return web.json_response({"error": "No file in the request"}, status=400)
+        name = clean_filename(part.filename)
+        tmp = os.path.join(base, f".{secrets.token_hex(6)}.part")         # hidden until it's complete
+        try:
+            size, sha = await self._receive(part, tmp)
+        except ValueError as e:
+            return web.json_response({"error": str(e)}, status=413)
+        except OSError as e:
+            return web.json_response({"error": f"Couldn't save {name}: {e.strerror or e}"}, status=500)
+
+        key = dev.id if dev else "host"
+        async with self._locks.setdefault(key, asyncio.Lock()):
+            index = await asyncio.to_thread(BackupIndex, self.folder, key)
+            same = await asyncio.to_thread(index.find, None, None, sha)
+            if same:                                       # already on the drive under another name
+                os.remove(tmp)
+                return web.json_response({**same, "duplicate": True})
+            t = await asyncio.to_thread(taken_at, tmp, request.query.get("modified"))
+            folder = os.path.join(base, month_folder(t))
+            os.makedirs(folder, exist_ok=True)
+            target = self._unique(folder, name)
+            os.replace(tmp, target)
+            os.utime(target, (t, t))                       # the drive sorts by when it was taken
+            if await asyncio.to_thread(sha256_of, target) != sha:    # read it back: what's on disk is what was sent
+                send_to_trash(target)
+                return web.json_response({"error": f"{name} didn't save correctly. Try again."}, status=500)
+            entry = {"path": os.path.relpath(target, self.folder).replace(os.sep, "/"), "name": part.filename,
+                     "size": size, "sha256": sha, "taken": t, "at": time.time()}
+            await asyncio.to_thread(index.add, entry)
+        log.info("Backed up %s from %s", entry["path"], dev.name if dev else "this PC")
+        return web.json_response({**entry, "duplicate": False}, status=201)
+
+    async def api_thumb(self, request):
+        self.pairing.require(request)
+        try:
+            path = self.resolve(request.match_info["path"])
+        except NotFound:
+            raise web.HTTPNotFound(text="No such file")
+        if kind_of(path) != "image":
+            raise web.HTTPNotFound(text="Only photos have thumbnails")
+        thumb = await asyncio.to_thread(thumbnail, self.folder, path, request.match_info["path"])
+        if thumb is None:
+            raise web.HTTPNotFound(text="No thumbnail for this photo")      # the page shows the full image
+        return web.FileResponse(thumb, headers={"Cache-Control": "private, max-age=86400",
+                                                "Content-Type": "image/jpeg", "X-Content-Type-Options": "nosniff"})
 
     async def api_delete(self, request):
         dev = self.pairing.require(request)

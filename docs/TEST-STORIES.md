@@ -29,6 +29,7 @@ Every way sound can move between your devices today, and how to check each one.
 | 22 | Host turns one phone down or mutes it | Control page → **Speakers** | New, test it |
 | 23 | Guest invites a friend and sees "Host your own" | Listening page → **Invite someone in the room**, **Host your own →** | New, test it |
 | 24 | Host the party from an Android phone | Android app → **Start the party**; guests scan the QR code | New, test it |
+| 25 | Back up a phone to the home drive and free up space | Home drive page → **Back up photos & videos** | New, test it |
 
 ## How to run the new ones
 
@@ -81,6 +82,11 @@ the room's link.
 **Start the party**. Allow the audio permission and **Start now**. Play a song in YouTube Music or Spotify on that
 phone. On the iPhone or the Mac, scan the QR code at the top of the host panel: the song should play there in sync.
 Note any app that comes through silent.
+
+**Story 25:** on a paired phone, open the home drive (the listening page's **Home drive** link) and tap **Back up
+photos & videos**. Pick 20 or so, including a video. Each should land in "From <phone>/<month it was taken>" on
+the host, and the page should say how much space you can free. Then pick the same ones plus a few new ones: only
+the new ones should upload. Lock the phone halfway through a big video and check that picking again resumes.
 
 ## What to note for each
 
