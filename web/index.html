@@ -33,6 +33,14 @@
   .lock-report { margin: 12px 0 0; padding: 10px 14px; border-radius: 12px; font-size: 14px; text-align: center; background: rgba(var(--accent-rgb), .14); }
   .lock-report.bad { background: var(--warn-bg, rgba(255,181,71,.14)); }
   .lock-report[hidden] { display: none; }
+  .movie-on { display: flex; align-items: center; gap: 12px; margin: 14px 0 0; padding: 12px 14px; border-radius: 16px;
+              background: var(--surface); border: 1px solid rgba(var(--accent-rgb), .45); color: var(--fg); text-decoration: none; }
+  .movie-on[hidden] { display: none; }
+  .movie-icon { font-size: 28px; }
+  .movie-text { flex: 1; min-width: 0; display: grid; }
+  .movie-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .movie-text span { font-size: 13px; color: var(--muted); }
+  .movie-go { padding: 9px 18px; border-radius: 999px; background: var(--accent); color: var(--accent-fg); font-weight: 800; }
   .share-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
   .made { margin: 14px 0 0; font-size: 14px; color: var(--muted); }
   .made strong { color: var(--fg); }
@@ -334,6 +342,11 @@
     <button id="toggle" type="button" aria-label="Listen"></button>
   </div>
   <p class="lock-report" id="lockReport" role="status" hidden></p>
+  <a class="movie-on" id="movieOn" href="/watch" hidden>
+    <span class="movie-icon" aria-hidden="true">🎬</span>
+    <span class="movie-text"><strong id="movieTitle">A movie is on</strong><span id="movieSub">Watch it with everyone, in step</span></span>
+    <span class="movie-go">Watch</span>
+  </a>
 
 
 
@@ -1766,6 +1779,27 @@
       return clockOffset === null ? null : performance.timeOrigin + serverMs - clockOffset;
     }
   };
+})();
+</script>
+<script>
+// A movie is on: show it at the top of the party page, one tap from the player.
+(function () {
+  'use strict';
+  var card = document.getElementById('movieOn');
+  function check() {
+    if (!document.body.classList.contains('in-party') || document.hidden) return;
+    fetch('/api/watch?peek=1', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      card.hidden = !(d && d.on);
+      if (d && d.on) {
+        document.getElementById('movieTitle').textContent = d.title;
+        document.getElementById('movieSub').textContent = d.playing ? 'Playing now · join in at the same moment' : 'Starting soon · the host has it paused';
+      }
+    }).catch(function () {});
+  }
+  document.addEventListener('wavelength:in', check);
+  document.addEventListener('visibilitychange', check);
+  setInterval(check, 3000);
+  check();
 })();
 </script>
 </body>
