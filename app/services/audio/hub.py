@@ -18,11 +18,16 @@ class Listener:
     def __init__(self, stream, ip):
         self.stream = stream
         self.ip = ip
+        peer = getattr(stream, "peer", None)
+        self.device = getattr(peer, "device", "") or ""     # e.g. "iPhone · Safari"
+        self.name = getattr(peer, "name", None)             # a paired device's name
         self.joined = next(_join_order)
         self.id = f"l{self.joined}"   # names this device in a room sync
         self.delay_pref = None      # ms this device wants; None until it says
         self.role_pref = "auto"     # auto | both | left | right
         self.role = None            # effective role last sent to it
+        self.volume = 1.0           # its volume (0 to 1.5) and mute, as it last reported or the host set them
+        self.muted = False
 
     def push_audio(self, payload: bytes):
         self.stream.send_binary(payload, droppable=True)

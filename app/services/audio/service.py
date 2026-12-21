@@ -43,7 +43,8 @@ class AudioService(Service):
     def on_text(self, stream, msg):
         if msg.get("type") == "prefs":
             self.manager.update_prefs(stream.state["channel"], stream.state["listener"],
-                                      delay=msg.get("delay"), role=msg.get("role"))
+                                      delay=msg.get("delay"), role=msg.get("role"),
+                                      volume=msg.get("volume"), muted=msg.get("muted"))
 
     def close(self, stream):
         channel, listener = stream.state.get("channel"), stream.state.get("listener")
@@ -68,7 +69,8 @@ class AudioService(Service):
                 ("DELETE", "/api/channels/{id}", self.api_delete),
                 ("POST", "/api/silence", self.api_silence),
                 ("POST", "/api/sync", self.api_sync),
-                ("POST", "/api/sync/apply", self.api_sync_apply)]
+                ("POST", "/api/sync/apply", self.api_sync_apply),
+                ("POST", "/api/listeners/{id}/volume", self.api_volume)]
 
     async def api_channels(self, request):
         return web.json_response(self.manager.public_list())
@@ -117,6 +119,12 @@ class AudioService(Service):
     async def api_sync_apply(self, request):
         data = await read_json(request)
         return web.json_response(self.room_sync.apply(data.get("adjust")))
+
+    @local_only
+    async def api_volume(self, request):
+        data = await read_json(request)
+        return web.json_response(self.manager.set_volume(request.match_info["id"], volume=data.get("volume"),
+                                                         muted=data.get("muted")))
 
     def shutdown(self):
         self.manager.stop_all()

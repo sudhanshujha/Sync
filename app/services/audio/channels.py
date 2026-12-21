@@ -19,6 +19,7 @@ TEST_CHANNELS = [
     {"id": "tone-660", "name": "Tone 660 Hz", "source": {"kind": "tone", "freq": 660}},
 ]
 MAX_NAME = 40
+MAX_VOLUME = 1.5        # 150 %, the most a listener page plays at
 DELETED_CODE = 4404
 
 _EXE_RE = re.compile(r"^[\w .()\-]+\.exe$", re.IGNORECASE)
@@ -29,6 +30,10 @@ class UnknownChannel(NotFound):
     def __init__(self, cid=""):
         super().__init__("No such channel")
         self.cid = cid
+
+
+def valid_volume(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= MAX_VOLUME
 
 
 def validate_name(name) -> str:
@@ -192,15 +197,39 @@ class ChannelManager:
         if not ch.hub.listeners and ch.worker is not None:
             ch.worker.stop()
 
-    def update_prefs(self, ch, listener, delay=None, role=None):
-        """A listener's wishes: its delay (ms) and speaker role. Invalid values are ignored."""
+    def update_prefs(self, ch, listener, delay=None, role=None, volume=None, muted=None):
+        """A listener's wishes and settings: delay (ms), speaker role, volume and mute. Invalid values are ignored."""
         if listener not in ch.hub.listeners:
             return
+        if valid_volume(volume):
+            listener.volume = round(float(volume), 2)
+        if isinstance(muted, bool):
+            listener.muted = muted
         if isinstance(delay, (int, float)) and not isinstance(delay, bool) and MIN_DELAY_MS <= delay <= MAX_DELAY_MS:
             listener.delay_pref = int(round(delay))
         if isinstance(role, str) and role in ROLES:
             listener.role_pref = role
         self._rebalance(ch)
+
+    def set_volume(self, lid, volume=None, muted=None):
+        """The host sets one device's volume and/or mute. Returns that device's new settings."""
+        listener = next((l for l in self.all_listeners() if l.id == lid), None)
+        if listener is None:
+            raise NotFound("That device isn't listening any more")
+        if volume is None and muted is None:
+            raise ValueError('Give "volume" (0 to 1.5) or "muted" (true or false)')
+        if volume is not None and not valid_volume(volume):
+            raise ValueError('"volume" must be a number from 0 to 1.5')
+        if muted is not None and not isinstance(muted, bool):
+            raise ValueError('"muted" must be true or false')
+        msg = {"type": "volume"}
+        if volume is not None:
+            listener.volume = msg["volume"] = round(float(volume), 2)
+        if muted is not None:
+            listener.muted = msg["muted"] = muted
+        listener.push_text(msg)
+        log.info("Host set %s: %s", listener.ip, ", ".join(f"{k} {v}" for k, v in msg.items() if k != "type"))
+        return {"id": listener.id, "volume": listener.volume, "muted": listener.muted}
 
     def all_listeners(self):
         """Every listening device on every channel, in the order they joined."""
@@ -278,7 +307,9 @@ class ChannelManager:
 
     def _describe(self, ch):
         return {"id": ch.id, "name": ch.name, "source": ch.source, "status": self.status(ch),
-                "listeners": [{"id": l.id, "ip": l.ip, "role": l.role or "both"} for l in self._ordered(ch)],
+                "listeners": [{"id": l.id, "ip": l.ip, "device": l.device, "name": l.name, "role": l.role or "both",
+                               "volume": l.volume, "muted": l.muted}
+                              for l in self._ordered(ch)],
                 "delay": ch.delay}
 
     def state(self):

@@ -9,6 +9,7 @@ from aiohttp import WSCloseCode, WSMsgType, web
 
 from .. import __version__
 from ..adapters.transport.websocket import WebSocketTransport
+from .door import device_label
 from .http import allowed_hosts, host_name, is_local, local_only, same_origin
 from .peer import LEGACY_STREAM, Peer
 from .trust import GUEST, LOCAL
@@ -54,6 +55,10 @@ async def handle_room_sync(request):
     return _page("room-sync.js")
 
 
+async def handle_host(request):
+    return _page("host.html")
+
+
 @local_only
 async def handle_control(request):
     return _page("control.html")
@@ -88,6 +93,11 @@ async def _serve(request, legacy):
         door.track(request, ws)
     transport = WebSocketTransport(ws)
     peer = Peer(transport, request.remote, trust_for(request), request.app[SERVICES], legacy=legacy)
+    peer.device = device_label(request.headers.get("User-Agent"))
+    pairing = request.app[SERVICES].get("pairing")
+    paired = pairing.device_for(request) if pairing is not None else None
+    if paired is not None:
+        peer.name = paired.name
     request.app[SOCKETS].add(ws)
     sender = asyncio.create_task(transport.run())
     try:
@@ -144,6 +154,7 @@ def create_app(services, node=None, listen_urls=(), extra_hosts=()):
     app.router.add_get("/", handle_index)
     app.router.add_get("/knock-tone.js", handle_knock_tone)
     app.router.add_get("/room-sync.js", handle_room_sync)
+    app.router.add_get("/host", handle_host)
     app.router.add_get("/control", handle_control)
     app.router.add_get("/ws", handle_ws)
     app.router.add_get("/mesh", handle_mesh)
