@@ -479,7 +479,7 @@
   }
 
   function refresh() {
-    if (document.body.classList.contains('at-door') || document.hidden) return Promise.resolve();
+    if (!document.body.classList.contains('in-party') || document.hidden) return Promise.resolve();
     return call('GET', '/api/requests').then(render, function (e) { if (e.status === 403) card.hidden = true; });
   }
 
@@ -497,6 +497,7 @@
 
   document.addEventListener('visibilitychange', refresh);
   refresh();
+  document.addEventListener('wavelength:in', refresh);
   timer = setInterval(refresh, 4000);
 })();
 </script>
@@ -592,7 +593,7 @@
   }
 
   function refresh() {
-    if (document.body.classList.contains('at-door') || document.hidden) return Promise.resolve();
+    if (!document.body.classList.contains('in-party') || document.hidden) return Promise.resolve();
     return call('GET', '/api/chat').then(render, function (e) { if (e.status === 403) card.hidden = true; });
   }
 
@@ -610,6 +611,7 @@
   });
 
   document.addEventListener('visibilitychange', refresh);
+  document.addEventListener('wavelength:in', refresh);
   refresh();
   setInterval(refresh, 2000);
 })();
@@ -914,7 +916,8 @@
     return curve;
   }
 
-  function start() {
+  // `reuse`: an AudioContext a tap already started (the Knock tap), so no new tap is needed.
+  function start(reuse) {
     listening = true;
     underruns = 0; nextTime = 0; lastArrival = 0; fmt = null; role = 'both'; channelDelay = 0;
     lastLate = -1e9; lastAutoRaise = -1e9; pending = []; syncErr = 0;
@@ -925,7 +928,8 @@
     try {
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) throw new Error('this browser has no Web Audio support');
-      try { ctx = new AC({ latencyHint: 'interactive' }); } catch (e) { ctx = new AC(); }
+      if (reuse) ctx = reuse;
+      else { try { ctx = new AC({ latencyHint: 'interactive' }); } catch (e) { ctx = new AC(); } }
       gainNode = ctx.createGain();
       gainNode.gain.value = muted ? 0 : volume / SHAPER_RANGE;
       var limiter = ctx.createWaveShaper();
@@ -1513,14 +1517,29 @@
 
   function stopKnockTones() {
     clearTimeout(door.toneTimer); door.toneTimer = null;
+    if (door.out) { try { door.out.disconnect(); } catch (e) { /* ignore */ } door.out = null; }
     if (door.ctx) { try { door.ctx.close(); } catch (e) { /* ignore */ } door.ctx = null; }
+  }
+
+  // The AudioContext the Knock tap made, with the knock tones cut off, for the player to keep using: a phone only
+  // lets a page make sound that a tap started, so this lets music start the moment the host says yes, no 2nd tap.
+  function takeKnockAudio() {
+    clearTimeout(door.toneTimer); door.toneTimer = null;
+    if (door.out) { try { door.out.disconnect(); } catch (e) { /* ignore */ } door.out = null; }
+    var c = door.ctx;
+    door.ctx = null;
+    return c && c.state !== 'closed' ? c : null;
   }
 
   function knockTones() {
     // Play the code now and every few seconds, until the host answers. Needs the AudioContext made in the tap.
     clearTimeout(door.toneTimer);
     if (!door.ctx || !door.code || !window.KnockTone) return;
-    try { if (door.ctx.state !== 'running') door.ctx.resume(); KnockTone.play(door.ctx, door.code); }
+    try {
+      if (door.ctx.state !== 'running') door.ctx.resume();
+      if (!door.out) { door.out = door.ctx.createGain(); door.out.connect(door.ctx.destination); }
+      KnockTone.play(door.ctx, door.code, 0, undefined, door.out);
+    }
     catch (e) { /* tones are a bonus: the host can still let the guest in without them */ }
     door.toneTimer = setTimeout(knockTones, KnockTone.sequenceMs() + 1700);
   }
@@ -1555,16 +1574,20 @@
   }
 
   function enterParty() {
-    stopKnockTones();
+    var tapped = takeKnockAudio();
     clearTimeout(door.pollTimer);
     door.open = false;
     document.body.classList.remove('at-door');
-    setStatus('Stopped', false, 'You’re in! Tap play to listen.');
+    if (tapped && !listening) start(tapped);       // the Knock tap already allowed sound: play straight away
+    else setStatus('Stopped', false, 'You’re in! Tap play to listen.');
   }
 
   function applyDoor(d) {
     renderEmojis(d.emojis || []);
     var v = d.visitor;
+    var wasIn = document.body.classList.contains('in-party');
+    document.body.classList.toggle('in-party', !!d.admitted);    // song requests and chat wait for this
+    if (d.admitted && !wasIn) document.dispatchEvent(new Event('wavelength:in'));
     if (d.admitted) { if (door.open) enterParty(); return true; }
     if (listening) stop();
     if (v && v.status === 'waiting') { door.code = v.code; showWaiting(v); }
@@ -1579,7 +1602,7 @@
     return fetch('/api/door', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
       var inside = applyDoor(d);
       clearTimeout(door.pollTimer);
-      if (!inside) door.pollTimer = setTimeout(checkDoor, d.visitor && d.visitor.status === 'waiting' ? 1200 : 4000);
+      if (!inside) door.pollTimer = setTimeout(checkDoor, d.visitor && d.visitor.status === 'waiting' ? 500 : 4000);
       return inside;
     }, function () { return true; });     // can't tell: let the socket decide
   }

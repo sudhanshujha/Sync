@@ -128,3 +128,66 @@ def test_two_devices_form_a_synced_stereo_pair(server, browser):
         page.click("#toggle")
         page.close()
     assert errors == [[], []]
+
+
+def wifi_ip():
+    """This machine's Wi-Fi address, so a page opened there counts as a guest and not as the host."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))         # sends nothing; picks the outgoing interface
+            ip = s.getsockname()[0]
+    except OSError:
+        return None
+    return None if ip.startswith("127.") else ip
+
+
+def test_guest_hears_sound_soon_after_being_let_in(server, browser):
+    """The v1 gate: a guest hears sound within 10 s of scanning. The host's own tap is the only slow step left,
+    so everything the software does (load the page, knock, notice the yes, start playing) must fit in 3 s.
+    And no second tap: the Knock tap already allowed sound."""
+    ip = wifi_ip()
+    if ip is None:
+        pytest.skip("needs a Wi-Fi or Ethernet address, so the page counts as a guest")
+    guest_url = server.replace("127.0.0.1", ip)
+    page = browser.new_page()
+    errors = watch_errors(page)
+    t0 = time.monotonic()
+    page.goto(guest_url + "/")
+    page.wait_for_selector("#knockName", state="visible", timeout=5000)
+    loaded = time.monotonic() - t0
+    page.fill("#knockName", "Riya")
+    t1 = time.monotonic()
+    page.click("#knockBtn")
+    lobby = None
+    while time.monotonic() - t1 < 5:
+        lobby = json_get(server + "/api/lobby")
+        if lobby["waiting"]:
+            break
+        time.sleep(0.05)
+    assert lobby and lobby["waiting"], "the knock never reached the host"
+    knocked = time.monotonic() - t1
+    t2 = time.monotonic()
+    json_post(server + f"/api/lobby/{lobby['waiting'][0]['id']}/admit", {})
+    page.wait_for_function("wavelength.state().status === 'Playing' && wavelength.state().buffered > 0",
+                           timeout=5000)
+    to_sound = time.monotonic() - t2
+    st = page.evaluate("wavelength.state()")
+    assert st["listening"] and st["ctxState"] == "running"
+    print(f"\n  page {loaded:.2f}s · knock {knocked:.2f}s · let in to sound {to_sound:.2f}s")
+    assert loaded + knocked + to_sound < 3.0
+    assert errors == []
+    page.close()
+
+
+def json_get(url):
+    import json
+    with urllib.request.urlopen(url, timeout=3) as r:
+        return json.load(r)
+
+
+def json_post(url, body):
+    import json
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=3) as r:
+        return json.load(r)
