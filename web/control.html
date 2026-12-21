@@ -147,11 +147,24 @@
       <input type="checkbox" id="hear">
     </label>
     <div class="meter" id="hearMeter" hidden><span></span></div>
+    <p class="note" id="hearTestRow" hidden><button type="button" id="hearTest">Test microphone</button>
+      <span id="hearTestResult"></span></p>
 
     <div class="door-sub"><span id="waitingTitle">Waiting</span><button type="button" id="admitHeard" hidden></button></div>
+    <p class="note" id="lobbyHint" hidden style="margin:0 0 8px">Turn on <strong>Listen for knocks</strong> to check guests are in the room, or just tap <strong>Let in</strong>.</p>
     <ul class="people" id="lobby"></ul>
     <div class="door-sub"><span id="guestsTitle">In the party</span></div>
     <ul class="people" id="guests"></ul>
+  </div>
+
+  <h2>Sync the room</h2>
+  <div class="card">
+    <p class="note" style="margin:0 0 12px">Every listening device plays a short tick in turn. This laptop's microphone
+      hears how early or late each one is and lines them all up, so they sound like one speaker. Keep the room
+      fairly quiet for a few seconds. Nothing is recorded.</p>
+    <button type="button" class="primary" id="syncBtn">Sync the room</button>
+    <p class="note" id="syncResult" aria-live="polite"></p>
+    <ul class="people" id="syncList" hidden></ul>
   </div>
 
   <h2>Listen on other devices</h2>
@@ -195,6 +208,7 @@
 </main>
 
 <script src="/knock-tone.js"></script>
+<script src="/room-sync.js"></script>
 <script>
 (function () {
   'use strict';
@@ -259,11 +273,12 @@
     var silence = $('silence');
     silence.disabled = state.silenced === null;
     silence.checked = state.silenced === true;
-    $('silenceNote').textContent = state.silenced === null
-      ? 'Not available here.' : 'Listeners keep hearing app channels.';
+    $('silenceNote').textContent = state.silenced === null ? 'Not available here.'
+      : state.silenceKeepsEverything ? 'Listeners keep hearing everything. Only this computer goes quiet.'
+      : 'Listeners keep hearing app channels.';
     var hasEverything = false;
     for (i = 0; i < state.channels.length; i++) if (state.channels[i].source.kind === 'everything') hasEverything = true;
-    $('warnEverything').hidden = !(state.silenced === true && hasEverything);
+    $('warnEverything').hidden = !(state.silenced === true && hasEverything && !state.silenceKeepsEverything);
 
     var appNote = $('appNote');
     appNote.hidden = state.appCapture.supported || state.testMode;
@@ -475,7 +490,9 @@
     return li;
   }
 
+  var lastLobby = null;
   function renderDoor(d) {
+    lastLobby = d;
     var modeButtons = $('doorMode').getElementsByTagName('button');
     for (var i = 0; i < modeButtons.length; i++) {
       modeButtons[i].setAttribute('aria-checked', modeButtons[i].getAttribute('data-mode') === d.mode ? 'true' : 'false');
@@ -496,6 +513,7 @@
       lobby.appendChild(li);
     });
     lobbySeen = fresh;
+    $('lobbyHint').hidden = !d.waiting.length || !!(hear && hear.ctx);
     if (!d.waiting.length) lobby.appendChild(node('li', 'empty', d.mode === 'ask' ? 'Nobody is knocking.' : 'Nobody is waiting.'));
     $('waitingTitle').textContent = 'Waiting' + (d.waiting.length ? ' (' + d.waiting.length + ')' : '');
     var heard = d.waiting.filter(function (v) { return v.heard; }).length;
@@ -536,6 +554,7 @@
     hear.ctx = hear.stream = null;
     $('hear').checked = false;
     $('hearMeter').hidden = true;
+    $('hearTestRow').hidden = true;
   }
   function startHearing() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.KnockTone) {
@@ -556,6 +575,8 @@
         hear.buf = new Float32Array(hear.analyser.fftSize);
         hear.decoder = new KnockTone.Decoder();
         $('hearMeter').hidden = false;
+        $('hearTestRow').hidden = false;
+        $('hearTestResult').textContent = '';
         $('hearNote').textContent = 'Listening. Guests’ phones get a tick when this laptop hears them.';
         hear.timer = setInterval(function () {
           hear.analyser.getFloatTimeDomainData(hear.buf);
@@ -563,6 +584,7 @@
           hear.level = Math.max(res.symbol >= 0 ? res.snr : 0, hear.level * 0.9);
           $('hearMeter').firstChild.style.width = Math.min(100, hear.level / 40 * 100).toFixed(0) + '%';
           var code = hear.decoder.push(res.symbol, performance.now());
+          if (code && hear.test && code.join('') === hear.test.join('')) { testPassed(); return; }
           if (code) api('POST', '/api/presence', { code: code }).then(function () { refreshDoor(); }, function () {});
         }, 20);
       }, function () {
@@ -571,6 +593,161 @@
       });
   }
   $('hear').addEventListener('change', function () { if ($('hear').checked) startHearing(); else stopHearing(); });
+
+  // Self-test: play a knock through this computer's own speakers and see whether the microphone hears it.
+  var testTimer = null;
+  function testPassed() {
+    clearTimeout(testTimer);
+    hear.test = null;
+    $('hearTest').disabled = false;
+    $('hearTestResult').textContent = '✓ The microphone hears knock tones. Guests’ phones need their volume up and to be within a few metres.';
+  }
+  $('hearTest').addEventListener('click', function () {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!hear.ctx || !AC) return;
+    var code = [];
+    while (code.length < KnockTone.CODE_LENGTH) {
+      var k = Math.floor(Math.random() * KnockTone.SYMBOLS);
+      if (!code.length || code[code.length - 1] !== k) code.push(k);
+    }
+    hear.test = code;
+    $('hearTest').disabled = true;
+    $('hearTestResult').textContent = 'Playing a test knock…';
+    var out = new AC();
+    var end = KnockTone.play(out, code, 0, 0.6);
+    setTimeout(function () { try { out.close(); } catch (e) { /* ignore */ } }, (end - out.currentTime) * 1000 + 300);
+    clearTimeout(testTimer);
+    testTimer = setTimeout(function () {
+      hear.test = null;
+      $('hearTest').disabled = false;
+      $('hearTestResult').textContent = '✗ The microphone didn’t hear the test. Turn this computer’s volume up, turn off "Silence this laptop’s speakers", '
+        + 'and check the input is the built-in microphone (System Settings > Sound > Input), not headphones.';
+    }, KnockTone.sequenceMs() + 2500);
+  });
+
+  // Room sync (web/room-sync.js): record the room while every device chirps in its own slot, find each chirp,
+  // then tell each device how much later to play so they all land together with the latest one.
+  function deviceLabel(dev) {
+    var guests = (lastLobby && lastLobby.guests) || [];
+    for (var i = 0; i < guests.length; i++) {
+      if (guests[i].ip === dev.ip) return guests[i].emoji + ' ' + guests[i].name;
+    }
+    return dev.ip === '127.0.0.1' || dev.ip === '::1' ? 'This laptop' : dev.ip;
+  }
+  function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+
+  function startRecorder() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
+      .then(function (stream) {
+        var ctx = new AC(), size = 4096;
+        var rec = { ctx: ctx, stream: stream, rate: ctx.sampleRate, chunks: [],
+                    // one clock pairing for the whole run: any error in it is the same for every chirp
+                    p0: performance.now(), c0: ctx.currentTime };
+        var proc = ctx.createScriptProcessor(size, 1, 1), mute = ctx.createGain();
+        mute.gain.value = 0;
+        proc.onaudioprocess = function (e) {
+          rec.chunks.push({ t: e.playbackTime - size / rec.rate, data: new Float32Array(e.inputBuffer.getChannelData(0)) });
+        };
+        ctx.createMediaStreamSource(stream).connect(proc);
+        proc.connect(mute);
+        mute.connect(ctx.destination);
+        rec.stop = function () {
+          proc.disconnect();
+          stream.getTracks().forEach(function (t) { t.stop(); });
+          try { ctx.close(); } catch (e) { /* ignore */ }
+        };
+        return rec;
+      });
+  }
+
+  // The recording as one array, plus the page time (ms) of its first sample.
+  function joinRecording(rec) {
+    if (!rec.chunks.length) return null;
+    var t0 = rec.chunks[0].t, last = rec.chunks[rec.chunks.length - 1];
+    var out = new Float32Array(Math.round((last.t - t0) * rec.rate) + last.data.length);
+    rec.chunks.forEach(function (c) {
+      var at = Math.round((c.t - t0) * rec.rate);
+      if (at >= 0 && at + c.data.length <= out.length) out.set(c.data, at);
+    });
+    return { samples: out, rate: rec.rate, startMs: rec.p0 + (t0 - rec.c0) * 1000 };
+  }
+
+  function showSyncResult(text, rows) {
+    $('syncResult').textContent = text;
+    var list = $('syncList');
+    clear(list);
+    (rows || []).forEach(function (r) {
+      var li = node('li');
+      li.appendChild(node('span', 'name', r.label));
+      li.appendChild(node('span', 'note', r.note));
+      list.appendChild(li);
+    });
+    list.hidden = !(rows && rows.length);
+  }
+
+  $('syncBtn').addEventListener('click', function () {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.RoomSync) {
+      showSyncResult('This browser can’t use the microphone here. Open this page in Chrome or Safari on this laptop.');
+      return;
+    }
+    var btn = $('syncBtn'), rec = null;
+    btn.disabled = true;
+    showSyncResult('Starting the microphone…');
+    startRecorder().then(function (r) {
+      rec = r;
+      return wait(300);
+    }).then(function () {
+      var sent = performance.now();
+      return api('POST', '/api/sync', {}).then(function (plan) {
+        plan.offsetMs = (sent + performance.now()) / 2 - plan.serverNow;   // server ms -> this page's ms
+        return plan;
+      });
+    }).then(function (plan) {
+      if (plan.devices.length < 2) {
+        throw new Error(plan.devices.length ? 'Only one device is listening. Sync needs two or more playing.'
+                                            : 'No device is listening yet. Start playing on two or more devices first.');
+      }
+      showSyncResult('Listening to ' + plan.devices.length + ' devices…');
+      return wait(plan.endsAt + plan.offsetMs - performance.now() + RoomSync.SEARCH_AFTER_MS + 400).then(function () { return plan; });
+    }).then(function (plan) {
+      var got = joinRecording(rec);
+      rec.stop(); rec = null;
+      if (!got) throw new Error('The microphone recorded nothing.');
+      var errors = {};
+      plan.devices.forEach(function (dev) {
+        errors[dev.id] = dev.at.map(function (at) {
+          var due = at + plan.offsetMs, idx = (due - got.startMs) / 1000 * got.rate;
+          var hit = RoomSync.find(got.samples, got.rate, idx - RoomSync.SEARCH_BEFORE_MS / 1000 * got.rate,
+                                  idx + RoomSync.SEARCH_AFTER_MS / 1000 * got.rate);
+          return hit ? got.startMs + hit.index / got.rate * 1000 - due : null;
+        });
+      });
+      var result = RoomSync.plan(errors);
+      var peak = 0;
+      for (var i = 0; i < got.samples.length; i++) peak = Math.max(peak, Math.abs(got.samples[i]));
+      window.wavelengthSync = { errors: errors, result: result, peak: peak, seconds: got.samples.length / got.rate,
+                                startMs: got.startMs, plan: plan };   // for troubleshooting from the console
+      var rows = plan.devices.map(function (dev) {
+        var add = result.adjust[dev.id];
+        return { label: deviceLabel(dev),
+                 note: add === undefined ? 'Not heard. Turn its volume up or bring it closer.'
+                     : add === 0 ? 'Sets the pace' : 'Moved ' + add + ' ms later' };
+      });
+      if (Object.keys(result.adjust).length < 2) {
+        showSyncResult('Couldn’t hear enough devices to sync them.', rows);
+        return;
+      }
+      return api('POST', '/api/sync/apply', { adjust: result.adjust }).then(function () {
+        showSyncResult(result.spreadMs < 5 ? '✓ Already in sync.' : '✓ Synced. They were up to ' + result.spreadMs + ' ms apart.', rows);
+      });
+    }).catch(function (e) {
+      showSyncResult(e && e.name === 'NotAllowedError' ? 'Allow the microphone to sync the room.' : (e && e.message) || String(e));
+    }).then(function () {
+      if (rec) rec.stop();
+      btn.disabled = false;
+    });
+  });
 
   refreshDoor();
   setInterval(refreshDoor, 1000);

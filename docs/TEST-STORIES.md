@@ -1,0 +1,63 @@
+# Test stories
+
+Every way sound can move between your devices today, and how to check each one.
+**Host** = the computer running Wavelength. **Listener** = any browser that opens the host's address.
+
+| # | Story | Path | Status |
+|---|---|---|---|
+| 1 | Play iPhone music on the Mac | iPhone → AirPlay → Mac | Works (built into macOS) |
+| 2 | Play iPhone music on every device at once | iPhone → AirPlay → Mac host → Lenovo, projector, other phones | New, test it |
+| 3 | Play Mac music (Spotify, YouTube in a browser) on other devices | Mac host → iPhone, Lenovo, projector | New, test it |
+| 4 | Play Lenovo music on other devices | Lenovo host → Mac, iPhone, projector | Works |
+| 5 | Mac host stays quiet, others play (no echo) | Mac host with "Silence this laptop's speakers" on | New, test it |
+| 6 | Lenovo host stays quiet, others play | Lenovo host, an app channel, silence on | Works (an "Everything" channel goes silent too) |
+| 7 | Guests knock, host lets them in | Any listener while the door is set to "Guests knock" | Works |
+| 8 | Host hears that a guest is in the room | Guest phone plays its knock; host has "Listen for knocks" on | New, test it |
+| 9 | Two devices as a stereo pair | Exactly 2 listeners on one channel, Speaker set to Auto | Works |
+| 10 | Wi-Fi drops or the host restarts | Listener reconnects on its own | Works |
+| 11 | Projector or TV browser as a speaker | Open the host address in its browser | Works |
+| 12 | Android phone music on other devices | Android → ? | Not yet: needs an Android app |
+| 13 | iPhone straight to the Lenovo | iPhone → ? → Lenovo | Not directly: use story 2 (Windows isn't an AirPlay receiver) |
+| 14 | Only one Mac app's sound (for example just Spotify) | Mac per-app channel | Not yet: Windows only today |
+| 15 | Projector's own apps to other devices | Projector → ? | Not possible: the projector can't capture its own sound |
+| 16 | Sync the room by ear | Two or more listeners playing; host clicks **Sync the room** on its control page | New, test it |
+
+## How to run the new ones
+
+**Start Wavelength on the Mac** (in Terminal, from the project folder):
+
+```bash
+.venv/bin/python wavelength.py
+```
+
+The first time a listener connects, macOS asks to let Terminal record system audio. Click **Allow**. If you missed
+it: System Settings → Privacy & Security → Screen & System Audio Recording → turn on Terminal under
+"System Audio Recording Only", then restart Wavelength.
+
+**Story 1 and 2: iPhone → everything**
+
+1. On the Mac: System Settings → General → AirDrop & Handoff → turn on **AirPlay Receiver**.
+2. On the iPhone: play a song, open Control Center, tap the AirPlay icon on the music card, pick the MacBook.
+   The song plays on the Mac (story 1).
+3. On the Lenovo, the projector or another phone: open `http://fcs-macbook-pro.local:8765`
+   (or `http://192.168.1.5:8765`), knock, and let them in on the Mac's control page
+   (`http://localhost:8765/control`). Tap play. Every device plays the iPhone's song (story 2).
+
+**Story 3:** play anything on the Mac instead of AirPlay. Listeners hear it.
+
+**Story 5:** on the control page turn on **Silence this laptop's speakers**. The Mac goes quiet; listeners keep
+playing. Turn it off and the Mac plays again.
+
+**Story 8:** on the control page turn on **Listen for knocks** and allow the microphone. Knock from a phone with
+its volume up, held near the Mac. Its card gets **✓ In the room**.
+
+**Story 16:** get two or more devices playing (for example the iPhone and the Lenovo), standing within a few
+metres of the Mac with their volume up. On the control page click **Sync the room** and allow the microphone. Each
+device ticks a few times in turn; after about 2 seconds per device the page shows how far apart they were and who
+was moved. Click it again: it should say **Already in sync**.
+
+## What to note for each
+
+- Did sound play on every listener? Note any that didn't, and its status badge.
+- Echo between devices? Click **Sync the room** first; if one still sounds late, try **Sync adjust** on that one.
+- Delay from pressing play or pause on the iPhone to the listeners (about 2 s through AirPlay is normal).

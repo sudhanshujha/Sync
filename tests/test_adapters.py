@@ -1,5 +1,6 @@
 import threading
 import time
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -174,10 +175,15 @@ def test_catalog_on_windows_and_elsewhere():
     win = build_registry(test_mode=False, platform="win32")
     assert win.available("source", "audio", "everything") == (True, "")
     mac = build_registry(test_mode=False, platform="darwin")
-    for name in ("everything", "app"):
-        ok, why = mac.available("source", "audio", name)
-        assert not ok and "operating system" in why
+    with mock.patch("app.adapters.macos.system_audio.probe", lambda: (True, "")):
+        assert mac.available("source", "audio", "everything") == (True, "")     # Core Audio process tap
+    ok, why = mac.available("source", "audio", "app")
+    assert not ok and "operating system" in why                                  # per-app: Windows only
     assert mac.available("source", "info", "system") == (True, "")
+    linux = build_registry(test_mode=False, platform="linux")
+    for name in ("everything", "app"):
+        ok, why = linux.available("source", "audio", name)
+        assert not ok and "operating system" in why
     test = build_registry(test_mode=True, platform="darwin")
     assert test.available("source", "audio", "app") == (False, "not available in test-tone mode")
     assert test.available("output", "audio", "speakers")[0] is False

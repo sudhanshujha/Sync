@@ -108,9 +108,11 @@ def audio_extras(registry, test):
         atexit.register(speaker.restore)
     if test:
         list_sources = tone_presets
-    else:
+    elif sys.platform == "win32":
         from app.adapters.windows.audio_sessions import list_app_sources
         list_sources = list_app_sources
+    else:
+        list_sources = lambda: []       # per-app sound is Windows-only for now; "Everything" works on a Mac  # noqa: E731
     return app_capture, speaker, list_sources
 
 
@@ -171,8 +173,8 @@ def main():
                         format="%(asctime)s  %(message)s", datefmt="%H:%M:%S")
     logging.getLogger("aiohttp").setLevel(logging.WARNING)
 
-    if not args.test_tone and sys.platform != "win32":
-        sys.exit("Wavelength captures sound with Windows WASAPI, so it only runs on Windows.\n"
+    if not args.test_tone and sys.platform not in ("win32", "darwin"):
+        sys.exit("Wavelength captures sound on Windows and macOS.\n"
                  "To try the streaming on this OS, run it with --test-tone.")
 
     try:

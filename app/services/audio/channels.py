@@ -202,6 +202,10 @@ class ChannelManager:
             listener.role_pref = role
         self._rebalance(ch)
 
+    def all_listeners(self):
+        """Every listening device on every channel, in the order they joined."""
+        return sorted((l for c in self.channels.values() for l in c.hub.listeners), key=lambda l: l.joined)
+
     def _ordered(self, ch):
         return sorted(ch.hub.listeners, key=lambda listener: listener.joined)
 
@@ -274,7 +278,7 @@ class ChannelManager:
 
     def _describe(self, ch):
         return {"id": ch.id, "name": ch.name, "source": ch.source, "status": self.status(ch),
-                "listeners": [{"ip": l.ip, "role": l.role or "both"} for l in self._ordered(ch)],
+                "listeners": [{"id": l.id, "ip": l.ip, "role": l.role or "both"} for l in self._ordered(ch)],
                 "delay": ch.delay}
 
     def state(self):

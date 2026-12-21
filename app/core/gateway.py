@@ -50,6 +50,10 @@ async def handle_knock_tone(request):
     return _page("knock-tone.js")
 
 
+async def handle_room_sync(request):
+    return _page("room-sync.js")
+
+
 @local_only
 async def handle_control(request):
     return _page("control.html")
@@ -136,6 +140,7 @@ def create_app(services, node=None, listen_urls=(), extra_hosts=()):
     app[SOCKETS] = set()
     app.router.add_get("/", handle_index)
     app.router.add_get("/knock-tone.js", handle_knock_tone)
+    app.router.add_get("/room-sync.js", handle_room_sync)
     app.router.add_get("/control", handle_control)
     app.router.add_get("/ws", handle_ws)
     app.router.add_get("/mesh", handle_mesh)

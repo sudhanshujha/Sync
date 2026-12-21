@@ -34,6 +34,24 @@ def _speakers():
     return SpeakerControl()
 
 
+MAC = {"darwin"}
+
+
+def _mac_audio(**_):
+    from .macos.system_audio import MacSystemAudioSource
+    return MacSystemAudioSource()
+
+
+def _mac_speakers():
+    from .macos.system_audio import MacSpeakerControl
+    return MacSpeakerControl()
+
+
+def _probe_mac_audio():
+    from .macos.system_audio import probe
+    return probe()
+
+
 def build_registry(test_mode=False, platform=sys.platform) -> AdapterRegistry:
     reg = AdapterRegistry(platform)
 
@@ -46,10 +64,17 @@ def build_registry(test_mode=False, platform=sys.platform) -> AdapterRegistry:
         reg.register_unavailable("output", "audio", "speakers", "not available in test-tone mode",
                                  label="This PC's speakers")
     else:
-        reg.register("source", "audio", "everything", _wasapi, label="Everything this PC plays", platforms=WIN)
+        if platform in MAC:
+            reg.register("source", "audio", "everything", _mac_audio, label="Everything this Mac plays",
+                         platforms=MAC, probe=_probe_mac_audio)
+            reg.register("output", "audio", "speakers", _mac_speakers, label="This Mac's speakers",
+                         platforms=MAC, probe=_probe_mac_audio)
+        else:
+            reg.register("source", "audio", "everything", _wasapi, label="Everything this PC plays", platforms=WIN)
         reg.register("source", "audio", "app", _app_loopback, label="Per-app sound", platforms=WIN,
                      probe=_probe_app_loopback if platform in WIN else None)
-        reg.register("output", "audio", "speakers", _speakers, label="This PC's speakers", platforms=WIN)
+        if platform not in MAC:
+            reg.register("output", "audio", "speakers", _speakers, label="This PC's speakers", platforms=WIN)
 
     # ---- info
     reg.register("source", "info", "system", SystemInfoSource, label="This device's hardware",

@@ -19,6 +19,7 @@ class Listener:
         self.stream = stream
         self.ip = ip
         self.joined = next(_join_order)
+        self.id = f"l{self.joined}"   # names this device in a room sync
         self.delay_pref = None      # ms this device wants; None until it says
         self.role_pref = "auto"     # auto | both | left | right
         self.role = None            # effective role last sent to it
