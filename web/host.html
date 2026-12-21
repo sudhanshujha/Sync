@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Host your own party · Wavelength</title>
+<style>
+  :root { --bg: #0b0b0f; --bg-top: #143322; --surface: #181818; --surface-2: #242424; --fg: #fff; --muted: #a7a7a7;
+          --line: rgba(255,255,255,.08); --accent: #1ed760; --accent-fg: #06130b; }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f4f6f5; --bg-top: #cfeedd; --surface: #fff; --surface-2: #eef1ef; --fg: #0d0f0e; --muted: #5f6762;
+            --line: rgba(0,0,0,.08); --accent: #14a84b; --accent-fg: #fff; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; justify-content: center;
+    padding: max(20px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+    background: linear-gradient(180deg, var(--bg-top) 0, var(--bg) 380px) no-repeat, var(--bg); color: var(--fg);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  main { width: 100%; max-width: 480px; }
+  .brand { font-weight: 800; font-size: 17px; color: var(--accent); text-decoration: none; }
+  h1 { margin: 18px 0 6px; font-size: 30px; line-height: 1.15; letter-spacing: -0.025em; }
+  .lead { margin: 0 0 20px; color: var(--muted); }
+  .card { background: var(--surface); border-radius: 20px; padding: 18px; margin-bottom: 14px; box-shadow: 0 1px 0 var(--line) inset; }
+  h2 { margin: 0 0 8px; font-size: 17px; }
+  ol { margin: 0; padding-left: 20px; } li { margin: 4px 0; }
+  code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2); padding: 1px 6px; border-radius: 6px; overflow-wrap: anywhere; }
+  .btn { display: block; text-align: center; padding: 15px; border-radius: 999px; background: var(--accent); color: var(--accent-fg);
+         font-weight: 800; text-decoration: none; margin: 6px 0 14px; }
+  .note { color: var(--muted); font-size: 14px; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <a class="brand" href="/">〰 Wavelength</a>
+  <h1>Host your own party</h1>
+  <p class="lead">Turn every phone, laptop and TV in the room into one speaker. Free, no account, and nothing goes to the
+    cloud: the sound stays on your Wi-Fi.</p>
+
+  <a class="btn" href="https://github.com/sudhanshujha/Sync#readme" target="_blank" rel="noopener">Get Wavelength</a>
+
+  <div class="card">
+    <h2>What you need</h2>
+    <p style="margin:0">A Windows PC or a Mac that plays the music (Spotify, YouTube, anything). Guests only need a phone
+      with a browser on the same Wi-Fi. They scan a QR code, like you did.</p>
+  </div>
+
+  <div class="card">
+    <h2>On Windows</h2>
+    <ol>
+      <li>Download <strong>Wavelength.exe</strong> from the page above and double-click it.</li>
+      <li>If Windows asks, allow it on <strong>private networks</strong>.</li>
+      <li>Show guests the QR code in its window, and play music.</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h2>On a Mac</h2>
+    <ol>
+      <li>Download the code from the page above (<strong>Code → Download ZIP</strong>) and unzip it.</li>
+      <li>In Terminal, in that folder, the first time:
+        <code>python3 -m venv .venv &amp;&amp; .venv/bin/pip install -r requirements.txt</code></li>
+      <li>Then, every time: <code>.venv/bin/python wavelength.py</code></li>
+      <li>Allow <strong>System Audio Recording</strong> when asked, then show guests the QR code.</li>
+    </ol>
+  </div>
+
+  <p class="note">You’re reading this from someone else’s party, so the download opens on the internet. Save it for when
+    you’re back on your own Wi-Fi if this one has no internet.</p>
+</main>
+</body>
+</html>

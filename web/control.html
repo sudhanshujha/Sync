@@ -92,6 +92,16 @@
   button.danger { color: var(--danger); }
   button:disabled { opacity: .4; cursor: default; }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .speakers { list-style: none; margin: 0; padding: 0; }
+  .speakers li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+  .speakers li:first-child { border-top: 0; }
+  .speakers .who { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .speakers .who small { font-weight: 400; color: var(--muted); }
+  .speakers .vol { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; }
+  .speakers input[type=range] { flex: 1; accent-color: var(--accent); }
+  .speakers .pct { width: 44px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); }
+  .speakers li.muted .who, .speakers li.muted .pct { opacity: .5; }
+  .speakers .empty { display: block; color: var(--muted); font-size: 14px; }
   a.btn-link { display: inline-block; font-size: 14px; font-weight: 600; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); text-decoration: none; }
   form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
   @media (max-width: 520px) { form { grid-template-columns: 1fr; } }
@@ -165,6 +175,12 @@
     <ul class="people" id="lobby"></ul>
     <div class="door-sub"><span id="guestsTitle">In the party</span></div>
     <ul class="people" id="guests"></ul>
+  </div>
+
+  <h2>Speakers</h2>
+  <div class="card">
+    <p class="note" style="margin:0 0 4px">Every device that's listening. Set each one's volume from here, or mute it.</p>
+    <ul class="speakers" id="speakers"></ul>
   </div>
 
   <h2>Your devices</h2>
@@ -321,6 +337,62 @@
     appNote.textContent = 'App channels are unavailable: ' + state.appCapture.reason;
 
     renderChannels();
+    renderSpeakers();
+  }
+
+  // Speakers: one row per listening device, updated in place so a slider isn't rebuilt while you drag it.
+  var speakerRows = {};
+  function renderSpeakers() {
+    var list = $('speakers'), seen = {}, all = [];
+    state.channels.forEach(function (ch) {
+      ch.listeners.forEach(function (l) { all.push({ l: l, ch: ch }); });
+    });
+    all.forEach(function (item) {
+      var l = item.l, row = speakerRows[l.id];
+      seen[l.id] = true;
+      if (!row) {
+        row = { li: node('li'), who: node('div', 'who'), mute: node('button', '', 'Mute'),
+                range: document.createElement('input'), pct: node('span', 'pct'), busy: 0 };
+        row.mute.type = 'button';
+        row.range.type = 'range'; row.range.min = 0; row.range.max = 150; row.range.step = 5;
+        row.range.setAttribute('aria-label', 'Volume');
+        var vol = node('div', 'vol');
+        vol.appendChild(row.range); vol.appendChild(row.pct);
+        row.li.appendChild(row.who); row.li.appendChild(row.mute); row.li.appendChild(vol);
+        (function (row, id) {
+          function sendVolume(body) {
+            row.busy = Date.now();
+            api('POST', '/api/listeners/' + encodeURIComponent(id) + '/volume', body).then(function (r) {
+              row.muted = r.muted;
+              paint(row, r);
+            }, fail);
+          }
+          row.range.addEventListener('input', function () { row.busy = Date.now(); row.pct.textContent = row.range.value + '%'; });
+          row.range.addEventListener('change', function () { sendVolume({ volume: Number(row.range.value) / 100 }); });
+          row.mute.addEventListener('click', function () { sendVolume({ muted: !row.muted }); });
+        })(row, l.id);
+        speakerRows[l.id] = row;
+      }
+      row.who.textContent = '';
+      row.who.appendChild(document.createTextNode(deviceLabel(l) + ' '));
+      row.who.appendChild(node('small', '', item.ch.name + (l.role === 'left' ? ' · Left' : l.role === 'right' ? ' · Right' : '')));
+      if (Date.now() - row.busy > 3000) { row.muted = l.muted; paint(row, l); }   // don't fight a drag in progress
+      list.appendChild(row.li);                                                    // keeps join order
+    });
+    Object.keys(speakerRows).forEach(function (id) {
+      if (!seen[id]) { speakerRows[id].li.remove(); delete speakerRows[id]; }
+    });
+    var empty = list.querySelector('.empty');
+    if (!all.length && !empty) list.appendChild(node('li', 'empty', 'Nobody is listening yet.'));
+    if (all.length && empty) empty.remove();
+  }
+  function paint(row, v) {
+    var pct = Math.round((v.volume == null ? 1 : v.volume) * 100);
+    if (document.activeElement !== row.range) row.range.value = pct;
+    row.pct.textContent = pct + '%';
+    row.mute.textContent = v.muted ? 'Unmute' : 'Mute';
+    row.mute.className = v.muted ? 'primary' : '';
+    row.li.className = v.muted ? 'muted' : '';
   }
 
   function renderChannels() {
@@ -668,7 +740,9 @@
     for (var i = 0; i < guests.length; i++) {
       if (guests[i].ip === dev.ip) return guests[i].emoji + ' ' + guests[i].name;
     }
-    return dev.ip === '127.0.0.1' || dev.ip === '::1' ? 'This laptop' : dev.ip;
+    if (dev.ip === '127.0.0.1' || dev.ip === '::1') return 'This laptop';
+    if (dev.name) return dev.name;
+    return dev.device ? dev.device + ' (' + dev.ip + ')' : dev.ip;
   }
   function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
 

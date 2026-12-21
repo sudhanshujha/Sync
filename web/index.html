@@ -28,6 +28,15 @@
   [hidden] { display: none !important; }
   .files-link { margin: 8px 0 0; text-align: center; font-size: 14px; }
   .files-link a { color: var(--muted); }
+  .share { margin: 22px 0 0; text-align: center; }
+  .share-btn { width: 100%; padding: 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); font-weight: 700; cursor: pointer; }
+  .share-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  .made { margin: 14px 0 0; font-size: 14px; color: var(--muted); }
+  .made strong { color: var(--fg); }
+  .made a { color: var(--accent); font-weight: 700; text-decoration: none; }
+  .stage .watermark { position: absolute; right: 12px; bottom: 9px; font-size: 11px; font-weight: 800; letter-spacing: .02em;
+                      color: var(--fg); opacity: .45; pointer-events: none; }
+  .link-btn { border: 0; background: none; padding: 0 0 0 4px; color: var(--accent); font-weight: 700; cursor: pointer; }
   html { -webkit-text-size-adjust: 100%; }
   body {
     margin: 0; min-height: 100vh; display: flex; justify-content: center;
@@ -256,7 +265,7 @@
   <h1 id="title">This PC</h1>
   <p id="source">Tap play to hear this PC's sound</p>
 
-  <div class="stage"><canvas id="viz" aria-hidden="true"></canvas></div>
+  <div class="stage"><canvas id="viz" aria-hidden="true"></canvas><span class="watermark" aria-hidden="true">〰 Made with Wavelength</span></div>
 
   <div class="transport">
     <button id="toggle" type="button" aria-label="Listen"></button>
@@ -274,6 +283,8 @@
         <span class="value" id="volumeValue"></span>
       </div>
       <p class="hint warn" id="boostHint" hidden>Boosted above 100%. Loud parts may sound a little compressed.</p>
+      <p class="hint" id="hostVolume" hidden><span id="hostVolumeText"></span>
+        <button type="button" class="link-btn" id="unmute" hidden>Unmute</button></p>
     </div>
 
     <div class="row" id="channelRow" hidden>
@@ -290,6 +301,14 @@
         <button type="button" role="radio" data-role="right">Right</button>
       </div>
       <p class="hint">Auto: with two devices on a channel, one plays Left and the other Right.</p>
+    </div>
+
+    <div class="row">
+      <div class="row-head">
+        <span class="label">Keep playing when the screen locks</span>
+        <label class="check"><input id="background" type="checkbox"> On</label>
+      </div>
+      <p class="hint" id="backgroundHint">Plays like a music app, so locking the phone doesn’t stop the sound. Takes effect next time you tap play.</p>
     </div>
   </section>
 
@@ -314,6 +333,11 @@
   </details>
 
   <p id="stats">&nbsp;</p>
+  <section class="share" id="share">
+    <button type="button" class="share-btn" id="invite">Invite someone in the room</button>
+    <p class="share-note" id="inviteNote" hidden></p>
+    <p class="made">Made with <strong>Wavelength</strong> · <a href="/host" id="hostOwn">Host your own →</a></p>
+  </section>
   <p class="files-link"><a href="/files">Photos &amp; files on this host →</a></p>
 </main>
 
@@ -325,6 +349,7 @@
 
   var MIN_DELAY = 40, MAX_DELAY = 500, AUTO_MAX = 400, AUTO_STEP = 20, MIN_TRIM = -300, MAX_TRIM = 300;
   var MAX_VOLUME = 1.5;       // 150 %
+  var STALE_MS = 6000;        // no message for this long while open: the connection is dead, reconnect
   var SHAPER_RANGE = 2;       // the soft limiter handles samples up to ±2 (the gain node feeds it volume / 2)
   var SILENCE_GAP_MS = 500;   // a longer gap between chunks means the PC was silent, not an underrun
   var HARD_RESET = 0.05;      // seconds off schedule before we jump instead of nudging the speed
@@ -360,6 +385,13 @@
   }
 
   var volume = Number(load('volume', 1));
+  var muted = false;          // muted by the host (the listener can unmute)
+  // Background mode: send the sound through an <audio> element, so phones treat the page like a music app and
+  // keep it playing (and its connection alive) when the screen locks. Plain Web Audio is paused there.
+  var IS_PHONE = /iPhone|iPad|iPod|Android/.test(navigator.userAgent) ||
+                 (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);   // iPadOS says Mac
+  var background = load('background', IS_PHONE ? '1' : '0') === '1';
+  var bgAudio = null, wakeLock = null, lastMessage = 0;
   var delayMs = Number(load('delay', 120));
   var trimMs = Number(load('trim', 0));
   var auto = load('auto', true) !== false;
@@ -498,14 +530,67 @@
     connect();
   }
 
-  function setVolume(v) {
+  function applyGain() {
+    if (!gainNode || !ctx) return;
+    var g = muted ? 0 : volume / SHAPER_RANGE;
+    try { gainNode.gain.setTargetAtTime(g, ctx.currentTime, 0.015); }
+    catch (e) { gainNode.gain.value = g; }
+  }
+  var prefsTimer = null;
+  function setVolume(v, fromHost) {
     volume = clamp(v, 0, MAX_VOLUME);
     showVolume(); save('volume', volume);
-    if (gainNode && ctx) {
-      try { gainNode.gain.setTargetAtTime(volume / SHAPER_RANGE, ctx.currentTime, 0.015); }
-      catch (e) { gainNode.gain.value = volume / SHAPER_RANGE; }
+    applyGain();
+    if (!fromHost) {
+      if (muted) setMuted(false);             // moving the slider yourself unmutes
+      clearTimeout(prefsTimer);
+      prefsTimer = setTimeout(sendPrefs, 250);  // tell the host, but not on every pixel of a drag
     }
   }
+  function setMuted(on, fromHost) {
+    muted = !!on;
+    applyGain();
+    $('unmute').hidden = !muted;
+    if (!fromHost) sendPrefs();
+  }
+  function showHostVolume(msg) {
+    var bits = [];
+    if (typeof msg.muted === 'boolean') bits.push(msg.muted ? 'muted this device' : 'unmuted this device');
+    if (isFinite(Number(msg.volume)) && msg.volume !== null) bits.push('set the volume to ' + Math.round(volume * 100) + '%');
+    $('hostVolumeText').textContent = friendlyName(pcName) + ' ' + bits.join(' and ') + '.';
+    $('hostVolume').hidden = false;
+  }
+  // Share: invite someone in the room (same Wi-Fi), and the "Host your own" line that spreads Wavelength.
+  $('invite').addEventListener('click', function () {
+    var url = location.origin + '/';
+    var text = 'Listen along with me on Wavelength (same Wi-Fi):';
+    var note = $('inviteNote');
+    function show(msg) { note.hidden = false; note.textContent = msg; }
+    if (navigator.share) {
+      navigator.share({ title: 'Wavelength', text: text, url: url }).catch(function () { /* closed the sheet */ });
+      return;
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(url).then(function () { show('Link copied: ' + url); },
+                                              function () { show('Send them this link: ' + url); });
+      return;
+    }
+    show('Send them this link: ' + url + ' (they need to be on this Wi-Fi).');
+  });
+
+  $('background').checked = background;
+  $('background').addEventListener('change', function () {
+    background = $('background').checked;
+    save('background', background ? '1' : '0');
+    $('backgroundHint').textContent = background
+      ? 'Plays like a music app, so locking the phone doesn’t stop the sound. Takes effect next time you tap play.'
+      : 'Off: the sound may stop when the screen locks. Takes effect next time you tap play.';
+  });
+
+  $('unmute').addEventListener('click', function () {
+    setMuted(false);
+    $('hostVolumeText').textContent = 'Unmuted.';
+  });
 
   ui.volume.addEventListener('input', function () { setVolume(Number(ui.volume.value) / 100); });
   ui.boost.addEventListener('click', function () { setVolume(volume > 1 ? 1 : MAX_VOLUME); });
@@ -569,7 +654,7 @@
       if (!AC) throw new Error('this browser has no Web Audio support');
       try { ctx = new AC({ latencyHint: 'interactive' }); } catch (e) { ctx = new AC(); }
       gainNode = ctx.createGain();
-      gainNode.gain.value = volume / SHAPER_RANGE;
+      gainNode.gain.value = muted ? 0 : volume / SHAPER_RANGE;
       var limiter = ctx.createWaveShaper();
       limiter.curve = limiterCurve();
       analyser = ctx.createAnalyser();
@@ -582,7 +667,10 @@
       gainNode.connect(limiter);
       limiter.connect(analyser);
       analyser.connect(ctx.destination);
+      if (background) startKeepAlive();
       resumeAudio();
+      keepAwake();
+      showMediaSession();
       // Unlock audio on iOS: play one silent sample inside the tap.
       var silent = ctx.createBufferSource();
       silent.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
@@ -622,7 +710,76 @@
     setStatus('Stopped');
   }
 
+  // A few seconds of silence as a WAV file, looped by an <audio> element while listening. Phones count that as
+  // music playing: the page keeps running when the screen locks, and the lock screen shows a player. The real
+  // sound still goes straight out through Web Audio, so timing and sync are unchanged.
+  function silentWav() {
+    var rate = 4000, seconds = 6, n = rate * seconds, buf = new ArrayBuffer(44 + n), v = new DataView(buf);
+    function str(o, t) { for (var i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); }
+    str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE'); str(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+    str(36, 'data'); v.setUint32(40, n, true);
+    for (var i = 0; i < n; i++) v.setUint8(44 + i, 128);           // 8-bit silence is 128
+    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  }
+  function startKeepAlive() {
+    try {
+      if (!bgAudio) {
+        bgAudio = document.createElement('audio');
+        bgAudio.setAttribute('playsinline', '');
+        bgAudio.loop = true;
+        bgAudio.src = silentWav();
+        bgAudio.hidden = true;
+        document.body.appendChild(bgAudio);
+      }
+      var p = bgAudio.play();                       // inside the tap, so phones allow it
+      if (p && p.catch) p.catch(function () { /* not allowed: the sound still plays, just not when locked */ });
+    } catch (e) { /* no <audio>: same */ }
+  }
+
+  // Keep the screen on while listening where the browser allows it (HTTPS pages only, so often not).
+  function keepAwake() {
+    if (!navigator.wakeLock || !window.isSecureContext || wakeLock || document.hidden) return;
+    navigator.wakeLock.request('screen').then(function (lock) {
+      wakeLock = lock;
+      lock.addEventListener('release', function () { wakeLock = null; });
+    }, function () { /* not allowed now */ });
+  }
+
+  // The lock screen and Control Center show what's playing, with a pause button that stops listening.
+  function showMediaSession() {
+    if (!('mediaSession' in navigator)) return;
+    try {
+      if (window.MediaMetadata) {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: channelName(channelId) || 'Wavelength',
+          artist: friendlyName(pcName), album: 'Wavelength'
+        });
+      }
+      navigator.mediaSession.playbackState = listening ? 'playing' : 'paused';
+      navigator.mediaSession.setActionHandler('play', function () { if (!listening) start(); });
+      navigator.mediaSession.setActionHandler('pause', function () { if (listening) stop(); });
+      navigator.mediaSession.setActionHandler('stop', function () { if (listening) stop(); });
+    } catch (e) { /* older browsers */ }
+  }
+
+  // Back from the lock screen, another app or a Wi-Fi blip: reconnect at once instead of waiting.
+  function wakeUp() {
+    if (!listening) return;
+    resumeAudio();
+    if (background && bgAudio && bgAudio.paused) { var p = bgAudio.play(); if (p && p.catch) p.catch(function () {}); }
+    keepAwake();
+    if (!ws || ws.readyState > 1) { connState = 'reconnecting'; connect(); }
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) wakeUp(); });
+  window.addEventListener('pageshow', wakeUp);
+  window.addEventListener('online', wakeUp);
+
   function closeAudio() {
+    if (bgAudio) { try { bgAudio.pause(); } catch (e) { /* ignore */ } }
+    if (wakeLock) { try { wakeLock.release(); } catch (e) { /* ignore */ } wakeLock = null; }
+    if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState = 'paused'; } catch (e) { /* ignore */ } }
     if (ctx) {
       try { var p = ctx.close(); if (p && p.catch) p.catch(function () {}); } catch (e) { /* ignore */ }
     }
@@ -641,7 +798,6 @@
   }
 
   // Phones may suspend audio when the page is hidden or a call comes in; resume when possible.
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && listening) resumeAudio(); });
   document.addEventListener('touchend', function () { if (listening) resumeAudio(); }, true);
   document.addEventListener('click', function () { if (listening) resumeAudio(); }, true);
 
@@ -746,6 +902,7 @@
     ws = sock;
     sock.onopen = function () {
       if (ws !== sock) return;
+      lastMessage = nowMs();
       connState = 'open';
       offlineSince = 0;
       sendPrefs();
@@ -754,6 +911,7 @@
     };
     sock.onmessage = function (ev) {
       if (ws !== sock) return;
+      lastMessage = nowMs();
       if (typeof ev.data === 'string') handleText(ev.data);
       else playChunk(ev.data);
     };
@@ -800,7 +958,7 @@
     }
   }
 
-  function sendPrefs() { send({ type: 'prefs', delay: delayMs, role: rolePref }); }
+  function sendPrefs() { send({ type: 'prefs', delay: delayMs, role: rolePref, volume: volume, muted: muted }); }
 
   function startPings(sock) {
     var count = 0;
@@ -841,6 +999,13 @@
       return;
     }
     if (msg.type === 'chirp') { playChirps(msg.at); return; }
+    if (msg.type === 'volume') {
+      var v = Number(msg.volume);
+      if (msg.volume !== undefined && isFinite(v)) setVolume(v, true);
+      if (typeof msg.muted === 'boolean') setMuted(msg.muted, true);
+      showHostVolume(msg);
+      return;
+    }
     if (msg.type === 'trim') {
       var add = Number(msg.add);
       if (!isFinite(add)) return;
@@ -868,12 +1033,20 @@
       if (channelName(channelId)) ui.channel.value = channelId;
     }
     updateHeader();
+    if (listening) showMediaSession();
   }
 
   // ---------------------------------------------------------------- status, stats
   function tick() {
     if (!listening) return;
     var now = nowMs();
+    // The host answers our pings every 2 s, so a long silence means the connection froze (e.g. the phone slept).
+    if (connState === 'open' && ws && lastMessage && now - lastMessage > STALE_MS && !document.hidden) {
+      var dead = ws; ws = null;
+      try { dead.close(); } catch (e) { /* ignore */ }
+      connState = 'reconnecting';
+      connect();
+    }
     var receiving = lastArrival && now - lastArrival < SILENCE_GAP_MS;
     var pc = friendlyName(pcName);
     var stuck = offlineSince && now - offlineSince > GIVE_UP_HINT_MS;

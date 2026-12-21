@@ -243,7 +243,8 @@ def test_pair_roles_follow_joins_and_leaves(loop):
     assert (a.role, b.role) == ("left", "right")
     m.leave(ch, a)
     assert b.role == "both"
-    assert [d["listeners"] for d in m.state()["channels"] if d["id"] == ch.id] == [[{"id": b.id, "ip": "2", "role": "both"}]]
+    assert [d["listeners"] for d in m.state()["channels"] if d["id"] == ch.id] == [[{"id": b.id, "ip": "2", "device": "", "name": None, "role": "both",
+                                                                                  "volume": 1.0, "muted": False}]]
 
 
 def test_prefs_share_the_largest_delay_and_override_roles(loop):

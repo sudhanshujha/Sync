@@ -64,6 +64,8 @@ class Peer:
         self.trust = trust
         self.services = services
         self.legacy = legacy
+        self.device = ""            # what kind of device, e.g. "iPhone · Safari", for the host's lists
+        self.name = None            # a paired device's own name
         self.streams: dict[int, Stream] = {}
         self.control = None if legacy else transport.open_lane("reliable")
 

@@ -30,7 +30,7 @@ class RoomSync:
         for i, listener in enumerate(listeners):
             at = [round(first + (r * len(listeners) + i) * SLOT_MS, 1) for r in range(ROUNDS)]
             listener.push_text({"type": "chirp", "at": at})
-            devices.append({"id": listener.id, "ip": listener.ip, "at": at})
+            devices.append({"id": listener.id, "ip": listener.ip, "device": listener.device, "name": listener.name, "at": at})
         if devices:
             log.info("Room sync: %d device%s chirping", len(devices), "" if len(devices) == 1 else "s")
         return {"serverNow": now, "slotMs": SLOT_MS, "rounds": ROUNDS, "devices": devices,

@@ -25,6 +25,9 @@ Every way sound can move between your devices today, and how to check each one.
 | 18 | Send phone photos and videos to the laptop | Paired phone → **Photos & files** → **Send photos & videos** | New, test it |
 | 19 | Watch the laptop's videos and photos on the phone or TV | Paired device → **Photos & files** → tap a video | New, test it |
 | 20 | A guest can't see your files | Unpaired device opens `/files` | New, test it: it should ask to pair |
+| 21 | Phone keeps playing with the screen locked | iPhone listening, press the side button | New, test it: this is the fix for the drops every 10 to 30 s |
+| 22 | Host turns one phone down or mutes it | Control page → **Speakers** | New, test it |
+| 23 | Guest invites a friend and sees "Host your own" | Listening page → **Invite someone in the room**, **Host your own →** | New, test it |
 
 ## How to run the new ones
 
@@ -65,6 +68,13 @@ with the iPhone camera, keep the name, tap **Pair**. Tap **Send photos & videos*
 land in **Wavelength Shared → From My iPhone** in your home folder (**Open shared folder** opens it). Put a video in
 that folder on the Mac and tap it on the phone: it should start playing within a second and let you skip around. On
 a device you didn't pair, open `http://192.168.1.5:8765/files`: it should ask for a code and show nothing.
+
+**Stories 21 to 23:** on the iPhone, open the listening page and tap play (**Keep playing when the screen locks**
+is on by default on phones). Lock the phone and leave it for 5 minutes: the music should keep going, and the lock
+screen should show a player with the channel and the Mac's name. Note the time of any gap. Then on the Mac's
+control page, under **Speakers**, drag that phone's slider to 40% and tap **Mute**: the phone should follow within
+a second and say who changed it. On the phone, tap **Invite someone in the room**: the share sheet should open with
+the room's link.
 
 ## What to note for each
 
