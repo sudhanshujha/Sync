@@ -287,7 +287,15 @@
   .seg button:hover { color: var(--fg); }
   .seg button.on, .seg button[aria-selected=true] { background: var(--fg); color: var(--bg); }
 
-  .party-tabs { margin-top: 14px; }
+  .party-tabs { margin-top: 14px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .party-tabs button, .party-tabs a {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 76px;
+    padding: 10px 6px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); color: var(--fg);
+    font: inherit; font-size: 14px; font-weight: 700; text-decoration: none; cursor: pointer; position: relative;
+  }
+  .party-tabs .ic { font-size: 24px; line-height: 1; }
+  .party-tabs button[aria-selected=true] { border-color: rgba(var(--accent-rgb), .6); background: rgba(var(--accent-rgb), .12); }
+  .party-tabs .badge { position: absolute; top: 8px; right: 10px; }
   body:not(.in-party) .party-tabs { display: none; }
   body[data-ptab=chat] #requests, body:not([data-ptab=chat]) #chat { display: none; }
   .party-tabs + .card { margin-top: 10px; }
@@ -393,7 +401,6 @@
     <div class="row">
       <div class="row-head">
         <label for="volume">Volume</label>
-        <button id="boost" type="button" aria-pressed="false" title="Boost to 150%">150%</button>
       </div>
       <div class="vol">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 9.5v5a1 1 0 0 0 1 1h3l4.3 3.6a.7.7 0 0 0 1.2-.5V5.4a.7.7 0 0 0-1.2-.5L8 8.5H5a1 1 0 0 0-1 1Z"/><path d="M16.5 8.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -406,23 +413,16 @@
     </div>
 
     <div class="row" id="channelRow" hidden>
-      <label for="channel">Channel</label>
+      <label for="channel">Listening to</label>
       <div class="select"><select id="channel"></select></div>
     </div>
 
-
-    <div class="row">
-      <div class="row-head">
-        <span class="label">Keep playing when the screen locks</span>
-        <label class="check"><input id="background" type="checkbox"> On</label>
-      </div>
-      <p class="hint" id="backgroundHint">Plays like a music app, so locking the phone doesn’t stop the sound. Takes effect next time you tap play.</p>
-    </div>
   </section>
 
-  <div class="party-tabs seg" role="tablist" aria-label="Song requests and chat">
-    <button type="button" role="tab" data-ptab="requests">Song requests</button>
-    <button type="button" role="tab" data-ptab="chat">Chat <span class="badge" id="chatBadge" hidden></span></button>
+  <div class="party-tabs" role="tablist" aria-label="Things to do">
+    <button type="button" role="tab" data-ptab="requests"><span class="ic" aria-hidden="true">🎵</span>Ask for a song</button>
+    <button type="button" role="tab" data-ptab="chat"><span class="ic" aria-hidden="true">💬</span>Chat <span class="badge" id="chatBadge" hidden></span></button>
+    <a href="/watch" id="watchBtn"><span class="ic" aria-hidden="true">🎬</span>Watch</a>
   </div>
   <section class="card" id="requests" hidden>
     <h2>Song requests</h2>
@@ -446,7 +446,7 @@
     <p class="chat-msg" id="chatMsg" aria-live="polite"></p>
   </section>
   <details class="card">
-    <summary>Speaker &amp; sync <span class="value" id="delaySummary"></span></summary>
+    <summary>Sound settings <span class="value" id="delaySummary" hidden></span></summary>
     <div class="details-body">
       <div class="row">
         <div class="row-head"><span class="label" id="roleLabel">Speaker</span><span class="value" id="roleValue"></span></div>
@@ -481,7 +481,7 @@
     <p class="share-note" id="inviteNote" hidden></p>
     <p class="made">Made with <strong>Wavelength</strong> · <a href="/host" id="hostOwn">Host your own →</a></p>
   </section>
-  <p class="files-link"><a href="/files">Home drive: back up and browse →</a></p>
+  <p class="files-link" id="filesLink" hidden><a href="/files">Home drive: back up and browse →</a></p>
 </main>
 
 <script>
@@ -743,7 +743,7 @@
   function $(id) { return document.getElementById(id); }
   var ui = {
     title: $('title'), source: $('source'), toggle: $('toggle'), status: $('status'), viz: $('viz'),
-    volume: $('volume'), volumeValue: $('volumeValue'), boost: $('boost'), boostHint: $('boostHint'),
+    volume: $('volume'), volumeValue: $('volumeValue'), boostHint: $('boostHint'),
     delay: $('delay'), delayValue: $('delayValue'), delaySummary: $('delaySummary'),
     delayHint: $('delayHint'), auto: $('auto'), trim: $('trim'), trimValue: $('trimValue'),
     roleSeg: $('roleSeg'), roleValue: $('roleValue'), stats: $('stats'),
@@ -769,7 +769,7 @@
   // keep it playing (and its connection alive) when the screen locks. Plain Web Audio is paused there.
   var IS_PHONE = /iPhone|iPad|iPod|Android/.test(navigator.userAgent) ||
                  (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);   // iPadOS says Mac
-  var background = load('background', IS_PHONE ? '1' : '0') === '1';
+  var background = IS_PHONE;     // always on for phones: locking the screen shouldn't stop the party
   var bgAudio = null, wakeLock = null, lastMessage = 0;
   var delayMs = Number(load('delay', 120));
   var trimMs = Number(load('trim', 0));
@@ -809,7 +809,6 @@
     ui.volume.value = pct;
     ui.volumeValue.textContent = pct + '%';
     ui.volume.className = boosted ? 'boosted' : '';
-    ui.boost.setAttribute('aria-pressed', boosted ? 'true' : 'false');
     ui.boostHint.hidden = !boosted;
     setFill(ui.volume);
   }
@@ -957,22 +956,12 @@
     show('Send them this link: ' + url + ' (they need to be on this Wi-Fi).');
   });
 
-  $('background').checked = background;
-  $('background').addEventListener('change', function () {
-    background = $('background').checked;
-    save('background', background ? '1' : '0');
-    $('backgroundHint').textContent = background
-      ? 'Plays like a music app, so locking the phone doesn’t stop the sound. Takes effect next time you tap play.'
-      : 'Off: the sound may stop when the screen locks. Takes effect next time you tap play.';
-  });
-
   $('unmute').addEventListener('click', function () {
     setMuted(false);
     $('hostVolumeText').textContent = 'Unmuted.';
   });
 
   ui.volume.addEventListener('input', function () { setVolume(Number(ui.volume.value) / 100); });
-  ui.boost.addEventListener('click', function () { setVolume(volume > 1 ? 1 : MAX_VOLUME); });
   ui.delay.addEventListener('input', function () {
     delayMs = clamp(Number(ui.delay.value), MIN_DELAY, MAX_DELAY);
     showDelay();
@@ -1176,7 +1165,7 @@
     el.className = 'lock-report' + (drops ? ' bad' : '');
     el.textContent = drops
       ? 'Locked for ' + took + ': the sound stopped ' + (drops === 1 ? 'once' : drops + ' times') + '. ' +
-        (background ? 'Your phone paused it to save power.' : 'Turn on “Keep playing when the screen locks” below, then tap play again.')
+        (background ? 'Your phone paused it to save power.' : 'This browser pauses sound when the screen locks. Keep the screen on, or tap play again.')
       : 'Locked for ' + took + ': the music never stopped ✓' + (skips ? ' (' + skips + ' tiny skip' + (skips === 1 ? '' : 's') + ')' : '');
     clearTimeout(lockWatchEnd.timer);
     lockWatchEnd.timer = setTimeout(function () { el.hidden = true; }, 20000);
@@ -1925,6 +1914,12 @@
   setInterval(check, 3000);
   check();
 })();
+</script>
+<script>
+// The home drive is for the host's own paired devices: guests never see a link they can't use.
+fetch('/api/me', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (me) {
+  document.getElementById('filesLink').hidden = !(me && me.paired);
+}).catch(function () {});
 </script>
 <script>
 // Who's here: everyone's emoji and name, so it feels like a party, not a stream.

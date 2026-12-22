@@ -122,7 +122,7 @@ def test_two_devices_form_a_synced_stereo_pair(server, browser):
     assert abs(a["syncErr"]) < 5 and abs(b["syncErr"]) < 5
     ea, eb = [p.evaluate("wavelength.serverToEpoch(1e7)") for p in pages]
     assert abs(ea - eb) < 3, f"clock sync disagrees by {ea - eb:.1f} ms"
-    pages[0].click("summary:has-text('Speaker')")        # the speaker setting is folded away
+    pages[0].click("summary:has-text('Sound settings')")        # the speaker setting is folded away
     pages[0].click("#roleSeg button[data-role=both]")    # override: the pair breaks
     for page in pages:                                   # each page's role message can sit behind its own audio
         page.wait_for_function("wavelength.state().role === 'both'", timeout=5000)
@@ -287,6 +287,7 @@ def test_guest_knock_is_honest_and_shows_who_is_here(server, browser):
     guest.goto(server.replace("127.0.0.1", ip) + "/")
     guest.wait_for_selector("#knockName", state="visible", timeout=5000)
     guest.fill("#knockName", "Tara")
+    guest.wait_for_timeout(2100)                       # one knock per address every 2 s, and other tests knock too
     guest.click("#knockBtn")
     guest.wait_for_function("document.getElementById('waitTitle').textContent === 'Waiting for the host to let you in…'",
                             timeout=5000)
@@ -299,9 +300,21 @@ def test_guest_knock_is_honest_and_shows_who_is_here(server, browser):
         json_post(server + "/api/presence/listening", {"on": False})
     [tara] = [v for v in json_get(server + "/api/lobby")["waiting"] if v["name"] == "Tara"]
     json_post(server + f"/api/lobby/{tara['id']}/admit", {})
-    guest.locator("#people .face.you", has_text="You").wait_for(timeout=8000)
+    guest.wait_for_selector("#people:not([hidden])", timeout=8000)
+    row = guest.inner_text("#people")
+    assert row.startswith("Just you so far") or "You" in row, row    # alone, or among the others let in earlier
+    # one screen: one volume number, three big buttons, no drive link for a guest
+    assert guest.locator(".party-tabs > *").all_inner_texts() == ["🎵\nAsk for a song", "💬\nChat", "🎬\nWatch"]
+    assert guest.locator("#boost, #background").count() == 0 and guest.is_hidden("#filesLink")
     assert errors == []
     guest.close()
+
+
+def test_host_devices_see_the_drive_link(server, browser):
+    page = browser.new_page()
+    page.goto(server + "/")
+    page.wait_for_selector("#filesLink:not([hidden])", timeout=5000)      # this laptop counts as paired
+    page.close()
 
 
 def json_get(url):
