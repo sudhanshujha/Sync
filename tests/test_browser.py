@@ -85,7 +85,7 @@ def test_control_page_adds_and_deletes_a_channel(server, browser):
     errors = watch_errors(page)
     page.on("dialog", lambda d: d.accept())
     page.goto(server + "/control")
-    page.click(".tabs button[data-tab=setup]")               # channels live under Setup
+    page.click(".tile[data-open=settings]")                  # channels live under Settings
     page.wait_for_selector("#channels li")
     assert page.locator("#channels li").count() == 2
     assert page.is_disabled("#silence")                      # test-tone mode has no speaker switch
@@ -174,11 +174,11 @@ def test_command_bar_does_what_you_pick(server, browser):
     assert page.locator("#cmdList .act").count() == 1
     page.keyboard.press("Enter")
     page.wait_for_selector("#cmd", state="hidden")
-    page.wait_for_selector("#doorMode button[data-mode=locked][aria-checked=true]")
+    page.wait_for_selector("#doorMode button[data-mode=locked][aria-checked=true]", state="attached")   # in Settings
     page.click("#cmdOpen")
     assert "Lock the door" not in page.locator("#cmdList .act .label").all_inner_texts()   # it only offers what fits now
     page.locator("#cmdList .act", has_text="Make guests knock").click()
-    page.wait_for_selector("#doorMode button[data-mode=ask][aria-checked=true]")
+    page.wait_for_selector("#doorMode button[data-mode=ask][aria-checked=true]", state="attached")
     page.keyboard.press("Control+k")
     page.keyboard.press("Escape")
     assert page.is_hidden("#cmd")
@@ -331,6 +331,7 @@ def test_host_names_the_party_and_guests_see_it(server, browser):
         host.wait_for_selector("#namePartyCard:not([hidden])", timeout=5000)
         host.fill("#partyName", "Sudhanshu’s party")
         host.click("#partySave")
+        host.click(".tile[data-open=invite]")                         # the name and the code live under Invite
         host.wait_for_selector("#partyLine:not([hidden])", timeout=5000)
         assert host.inner_text("#partyShow") == "Sudhanshu’s party" and host.is_hidden("#namePartyCard")
         host.wait_for_function("document.title.startsWith('Sudhanshu’s party')", timeout=5000)
@@ -364,6 +365,7 @@ def test_big_join_screen_and_invite(server, browser):
     try:
         host.add_init_script("localStorage.setItem('wl.partyAsked', '1'); delete Navigator.prototype.share;")
         host.goto(server + "/control")
+        host.click(".tile[data-open=invite]")
         host.wait_for_selector("#partyLine:not([hidden])", timeout=5000)
         host.click("#stageOpen")
         host.wait_for_selector("#stage:not([hidden])", timeout=5000)
@@ -411,7 +413,7 @@ def test_new_host_is_walked_through_setup(server, browser):
 
         again = browser.new_page()                                  # asked once per laptop, not per browser
         again.goto(server + "/control")
-        again.wait_for_selector("#partyLine:not([hidden])", timeout=5000)
+        again.wait_for_selector("#partyLine:not([hidden])", state="attached", timeout=5000)
         assert again.is_hidden("#setup")
         again.close()
         assert errors == []
@@ -427,6 +429,7 @@ def test_microphone_is_explained_once_before_it_is_used(server, browser):
     errors = watch_errors(host)
     try:
         host.goto(server + "/control")
+        host.click(".tile[data-open=settings]")                       # Listen for knocks is a setting
         host.wait_for_selector("#hearRow", timeout=5000)
         host.click("#hear")
         host.wait_for_selector("#micAsk:not([hidden])", timeout=5000)
@@ -434,11 +437,15 @@ def test_microphone_is_explained_once_before_it_is_used(server, browser):
         host.click("#micLater")                                       # Not now: nothing turns on
         assert host.is_hidden("#micAsk") and not host.is_checked("#hear")
 
+        host.click("#view-settings [data-back]")
+        host.click(".tile[data-open=sync]")
         host.click("#syncBtn")                                        # the other use asks the same way
         host.wait_for_selector("#micAsk:not([hidden])", timeout=5000)
         host.keyboard.press("Escape")
         assert host.is_hidden("#micAsk") and host.inner_text("#syncResult") == ""
 
+        host.click("#view-sync [data-back]")
+        host.click(".tile[data-open=settings]")
         host.click("#hearRow .mic-why")                               # "What does it hear?" only explains
         host.wait_for_selector("#micInfoActs:not([hidden])", timeout=5000)
         host.click("#micGotIt")
@@ -483,6 +490,35 @@ def test_chat_pings_softly_and_sends_quick_emoji(server, browser):
     finally:
         guest.close()
         json_post(server + "/api/door", {"mode": "ask"})
+
+
+def test_host_page_is_a_now_card_tiles_and_settings(server, browser):
+    """Home is what's on, five big things to do and Settings; every tile opens its view and Back comes home."""
+    page = browser.new_page()
+    errors = watch_errors(page)
+    page.goto(server + "/control#settings")                           # a new visit always opens on home
+    page.wait_for_function("document.getElementById('liveTitle').textContent !== 'Starting…'")
+    assert page.is_visible("#view-home") and page.is_hidden("#view-settings") and "#" not in page.url
+    tiles = page.locator(".tile").evaluate_all("ts => ts.map(t => t.getAttribute('data-open'))")
+    assert tiles == ["invite", "watch", "requests", "chat", "sync", "settings"]
+    looks_for = {"invite": "#joinQr", "watch": "#watchCard", "requests": "#requestList", "chat": "#chatText",
+                 "sync": "#syncBtn", "settings": "#doorMode"}
+    for name, el in looks_for.items():
+        page.click(f".tile[data-open={name}]")
+        page.wait_for_selector(f"#view-{name}", timeout=3000)
+        assert page.is_visible(el) and page.is_hidden("#view-home") and page.url.endswith("#" + name)
+        if name == "invite":
+            page.go_back()                                            # the browser's Back works too
+        else:
+            page.click(f"#view-{name} [data-back]")
+        page.wait_for_selector("#view-home", timeout=3000)
+    page.keyboard.press("Control+k")                                  # the command bar reaches into the views
+    page.keyboard.type("pair")
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#view-settings", timeout=3000)
+    page.click("#pairCancel")
+    assert errors == []
+    page.close()
 
 
 def test_host_devices_see_the_drive_link(server, browser):
