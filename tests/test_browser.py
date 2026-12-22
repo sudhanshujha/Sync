@@ -235,6 +235,47 @@ def test_guest_hears_sound_soon_after_being_let_in(server, browser):
     page.close()
 
 
+def test_host_header_says_what_is_on(server, browser):
+    """The top of the host page says what everyone is watching in party words, not 'Ready' and a device count."""
+    page = browser.new_page()
+    errors = watch_errors(page)
+    page.goto(server + "/control")
+    page.wait_for_function("document.getElementById('liveTitle').textContent !== 'Starting…'")
+    json_post(server + "/api/watch/start", {"app": "Netflix", "title": "The Night Train"})
+    try:
+        page.wait_for_function("document.getElementById('liveTitle').textContent === 'Paused: The Night Train'",
+                               timeout=5000)
+        assert "Netflix" in page.inner_text("#liveSub")
+    finally:
+        json_post(server + "/api/watch/stop", {})
+    page.wait_for_function("!document.getElementById('liveTitle').textContent.includes('Night Train')", timeout=5000)
+    assert errors == []
+    page.close()
+
+
+def test_host_header_shows_who_is_here(server, browser):
+    """Let a guest in and their face and name appear at the top of the host page, with what is playing to them."""
+    ip = wifi_ip()
+    if ip is None:
+        pytest.skip("needs a Wi-Fi or Ethernet address, so the page counts as a guest")
+    host = browser.new_page()
+    errors = watch_errors(host)
+    host.goto(server + "/control")
+    guest = browser.new_page()
+    guest.goto(server.replace("127.0.0.1", ip) + "/")
+    guest.wait_for_selector("#knockName", state="visible", timeout=5000)
+    guest.fill("#knockName", "Meera")
+    guest.click("#knockBtn")
+    host.wait_for_selector("#liveKnock:not([hidden])", timeout=5000)
+    host.click("#liveLetIn")
+    host.locator("#liveWho .face", has_text="Meera").wait_for(timeout=5000)
+    host.wait_for_function("document.getElementById('liveTitle').textContent.startsWith('Playing ')", timeout=8000)
+    assert "phone" in host.inner_text("#liveSub")
+    assert errors == []
+    guest.close()
+    host.close()
+
+
 def json_get(url):
     import json
     with urllib.request.urlopen(url, timeout=3) as r:
