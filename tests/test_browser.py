@@ -345,6 +345,73 @@ def test_host_names_the_party_and_guests_see_it(server, browser):
         host.close()
 
 
+def test_big_join_screen_and_invite(server, browser):
+    """The host can put the join QR, address and code on a TV, and share a ready-made invite."""
+    json_post(server + "/api/door", {"mode": "ask"})
+    json_post(server + "/api/party", {"name": "Rooftop"})
+    context = browser.new_context(permissions=["clipboard-read", "clipboard-write"])
+    host = context.new_page()
+    errors = watch_errors(host)
+    try:
+        host.add_init_script("localStorage.setItem('wl.partyAsked', '1'); delete Navigator.prototype.share;")
+        host.goto(server + "/control")
+        host.wait_for_selector("#partyLine:not([hidden])", timeout=5000)
+        host.click("#stageOpen")
+        host.wait_for_selector("#stage:not([hidden])", timeout=5000)
+        assert host.inner_text("#stageTitle") == "Join Rooftop"
+        assert host.inner_text("#stageUrl") != "" and host.get_attribute("#stageQr", "src").startswith("/api/qr.svg")
+        assert len(host.inner_text("#stageDigits").replace(" ", "")) == 6      # guests knock, so the code shows
+        host.keyboard.press("Escape")
+        host.wait_for_selector("#stage", state="hidden", timeout=5000)
+
+        host.click("#inviteShare")                                    # no share sheet here, so it copies
+        host.wait_for_selector("#inviteDone:not([hidden])", timeout=5000)
+        text = host.evaluate("navigator.clipboard.readText()")
+        assert text.startswith("Join Rooftop on Wi-Fi: http") and text.endswith("/")
+        assert errors == []
+    finally:
+        json_post(server + "/api/party", {"name": ""})
+        context.close()
+
+
+def test_new_host_is_walked_through_setup(server, browser):
+    """A new laptop gets four short screens: name, who can come in, the microphone, and the code."""
+    json_post(server + "/api/setup", {"done": False})
+    json_post(server + "/api/door", {"mode": "open"})
+    host = browser.new_page()
+    errors = watch_errors(host)
+    try:
+        host.goto(server + "/control")
+        host.wait_for_selector("#setup:not([hidden])", timeout=5000)
+        assert host.inner_text("#setupStep").lower() == "step 1 of 3"     # open door: no microphone step
+        assert host.is_hidden("#namePartyCard")                     # setup asks for the name instead
+        host.fill("#setupName", "Rooftop")
+        host.press("#setupName", "Enter")
+        host.wait_for_selector("section[data-step=door]:not([hidden])", timeout=5000)
+        host.click(".choice[data-mode=ask]")                       # knocking adds the microphone step
+        host.wait_for_selector("section[data-step=mic]:not([hidden])", timeout=5000)
+        assert host.inner_text("#setupStep").lower() == "step 3 of 4"
+        host.click("#setupMicSkip")
+        host.wait_for_selector("section[data-step=ready]:not([hidden])", timeout=5000)
+        assert host.inner_text("#setupReadyTitle") == "Rooftop is ready"
+        assert host.get_attribute("#setupQr", "src").startswith("/api/qr.svg") and host.inner_text("#setupUrl")
+        host.click("#setupDone")
+        host.wait_for_selector("#setup", state="hidden", timeout=5000)
+        lobby = json_get(server + "/api/lobby")
+        assert lobby["setUp"] is True and lobby["party"] == "Rooftop" and lobby["mode"] == "ask"
+
+        again = browser.new_page()                                  # asked once per laptop, not per browser
+        again.goto(server + "/control")
+        again.wait_for_selector("#partyLine:not([hidden])", timeout=5000)
+        assert again.is_hidden("#setup")
+        again.close()
+        assert errors == []
+    finally:
+        json_post(server + "/api/party", {"name": ""})
+        json_post(server + "/api/setup", {"done": True})
+        host.close()
+
+
 def test_host_devices_see_the_drive_link(server, browser):
     page = browser.new_page()
     page.goto(server + "/")

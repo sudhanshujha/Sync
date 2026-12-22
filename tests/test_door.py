@@ -288,6 +288,40 @@ def test_party_name_is_kept(tmp_path):
     assert Door("ask", path=path).party == ""
 
 
+def test_first_run_setup_is_asked_once_per_laptop(tmp_path):
+    assert Door("ask").lobby()["setUp"] is True                     # test mode never asks
+    path = str(tmp_path / "party.json")
+    d = Door("ask", path=path)
+    assert d.lobby()["setUp"] is False                              # a new laptop gets the setup
+    d.set_party("Rooftop")
+    assert Door("ask", path=path).set_up is False                   # naming it is only the first step
+    d.finish_setup()
+    assert Door("ask", path=path).lobby()["setUp"] is True
+    import json
+    with open(path, "w") as f:
+        json.dump({"name": "Old party"}, f)                         # named before setup existed
+    assert Door("ask", path=path).set_up is True
+
+
+def test_only_the_host_finishes_setup(guests):
+    async def go():
+        client, manager, door = await start()
+        g = guest_session(client)
+        try:
+            with mock.patch("app.core.http.is_local", as_guest):
+                r = await g.post(client.make_url("/api/setup"), json={"done": False})
+            assert r.status == 403
+            r = await client.post("/api/setup", json={"done": False})
+            assert (await r.json())["setUp"] is False
+            r = await client.post("/api/setup", json={})
+            assert (await r.json())["setUp"] is True
+        finally:
+            await g.close()
+            await client.close()
+            manager.stop_all()
+    asyncio.run(go())
+
+
 def test_only_the_host_names_the_party(guests):
     async def go():
         client, manager, door = await start()
