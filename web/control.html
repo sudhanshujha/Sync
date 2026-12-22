@@ -48,6 +48,11 @@
   .live.on .live-dot { background: var(--accent); box-shadow: 0 0 0 4px rgba(var(--accent-rgb), .18); }
   .live-text { flex: 1 1 200px; min-width: 0; }
   .live-text span { color: var(--muted); font-size: 14px; }
+  .live-who { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex-basis: 100%; margin: 2px 0 0 20px; font-size: 14px; color: var(--muted); }
+  .live-who:empty { display: none; }
+  .live-who .face { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px 3px 6px; border-radius: 999px; background: var(--surface-2); color: var(--fg); font-size: 13px; font-weight: 600; }
+  .live-who .face.off { opacity: .55; }
+  .live-who .more { font-weight: 600; }
   .live-knock { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border-radius: 999px; background: var(--warn-bg); color: var(--warn-fg); font-size: 14px; font-weight: 600; }
   .live-knock[hidden] { display: none; }
   .tabs { display: flex; gap: 6px; margin: 14px 0 0; padding: 4px; border-radius: 14px; background: var(--surface-2); }
@@ -225,6 +230,7 @@
       <span id="liveKnockText"></span>
       <button type="button" class="primary" id="liveLetIn">Let in</button>
     </span>
+    <span class="live-who" id="liveWho" aria-label="Who's here"></span>
   </div>
 
   <button type="button" class="cmd-open" id="cmdOpen" aria-haspopup="dialog">
@@ -966,13 +972,39 @@
   // ---- the live bar: is sound going out, to how many, and who is waiting at the door
   function renderLive() {
     if (!state) return;
-    var n = 0;
-    state.channels.forEach(function (ch) { n += ch.listeners.length; });
-    var waiting = (lastLobby && lastLobby.waiting) || [];
-    $('liveBar').className = 'live' + (n ? ' on' : '');
-    $('liveTitle').textContent = n ? 'Live' : 'Ready';
-    $('liveSub').textContent = n ? '· playing to ' + n + (n === 1 ? ' device' : ' devices')
-      : '· nobody listening yet. Guests scan the code below.';
+    var n = 0, loud = null;
+    state.channels.forEach(function (ch) { n += ch.listeners.length; if (ch.listeners.length && !loud) loud = ch; });
+    var L = lastLobby || {}, waiting = L.waiting || [], guests = L.guests || [];
+    var req = state.requests && state.requests.playing, watching = watch && watch.on;
+    $('liveBar').className = 'live' + (n || watching ? ' on' : '');
+    // the first line: what everyone is hearing or watching, in party words
+    if (watching) {
+      var screens = (watch.watching || []).length, counting = watch.playing && watch.at > Date.now() / 1000;
+      $('liveTitle').textContent = (counting ? 'Counting down: ' : watch.playing ? 'Watching ' : 'Paused: ') + watch.title;
+      $('liveSub').textContent = '· ' + (watch.kind === 'youtube' ? 'YouTube · ' : watch.kind === 'elsewhere' ? watch.app + ' · ' : '') +
+        (screens ? screens + (screens === 1 ? ' screen' : ' screens') : 'no screens yet');
+    } else if (n) {
+      $('liveTitle').textContent = req ? 'Playing ' + req.text : 'Playing ' + (loud.source.kind === 'everything' ? 'this laptop’s sound' : loud.name);
+      $('liveSub').textContent = '· on ' + n + (n === 1 ? ' phone' : ' phones') + (req ? ' · asked by ' + req.emoji + ' ' + req.by : '');
+    } else {
+      $('liveTitle').textContent = 'Ready';
+      $('liveSub').textContent = guests.length ? '· nobody is listening yet. Play something on this laptop.'
+        : '· nobody here yet. Guests scan the code below.';
+    }
+    // the second line: who's here, face by face
+    var who = $('liveWho'), key = JSON.stringify(guests.map(function (g) { return [g.id, g.emoji, g.name, !!g.connected, !!g.cohost]; }));
+    if (who.getAttribute('data-key') !== key) {
+      who.setAttribute('data-key', key);
+      clear(who);
+      var MAX = 6;
+      guests.slice(0, MAX).forEach(function (g) {
+        var f = node('span', 'face' + (g.connected ? '' : ' off'), g.emoji + ' ' + g.name + (g.cohost ? ' ★' : ''));
+        f.title = g.connected ? g.name + ' is listening' : g.name + ' is in, not listening right now';
+        who.appendChild(f);
+      });
+      if (guests.length > MAX) who.appendChild(node('span', 'more', '+' + (guests.length - MAX) + ' more'));
+      if (guests.length) who.insertBefore(node('span', '', guests.length === 1 ? 'Here:' : guests.length + ' here:'), who.firstChild);
+    }
     $('liveKnock').hidden = !waiting.length;
     badge('badge-party', currentTab === 'party' ? 0 : waiting.length);
     if (waiting.length) {
@@ -1111,7 +1143,7 @@
     }).catch(function () {});
   }
   function refreshWatch() {
-    api('GET', '/api/watch?peek=1').then(function (d) { watch = d; renderWatch(); }).catch(function () {});
+    api('GET', '/api/watch?peek=1').then(function (d) { watch = d; renderWatch(); renderLive(); }).catch(function () {});
   }
   function fmtTime(s) {
     s = Math.max(0, Math.floor(s || 0));
