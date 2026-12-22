@@ -42,6 +42,42 @@ Every way sound can move between your devices today, and how to check each one.
 | 35 | Everyone watches a YouTube video together, in step | Control page → **Watch together** → **YouTube** → paste a link | New, test it: each screen needs the internet too |
 | 36 | Everyone watches Netflix (or Prime Video, Hotstar…) together: one countdown to press play, one clock, a pause alert | Control page → **Watch together** → **Netflix & other apps** | New, test it: each person plays it in their own app, on their own account |
 | 37 | My paired phone is the laptop's touchpad, keyboard (with voice typing) and media remote, e.g. for the projector | Control page → **Setup** → **Phone remote** → on, then scan the code | New, test it: a Mac first asks you to allow it in Privacy & Security → Accessibility |
+| 38 | The host sees what's on and who's here at the top of the control page | Control page header | Works (automated) |
+| 39 | Guests see who else is in the party | Listening page → the faces row under the title | Works (automated) |
+| 40 | A knocking guest is only asked to hold the phone near the laptop when it's really listening | Knock while **Listen for knocks** is off, then on | Works (automated) |
+| 41 | The guest page is one screen: what's playing, who's here, one volume number, Ask for a song, Chat, Watch | Listening page after being let in | Works (automated) |
+| 42 | The host names the party; guests see "Join Sudhanshu’s party" | First-run setup or **Rename** under Guests join here | Works (automated) |
+| 43 | The host puts the join code on the TV, and shares the invite to a group chat | Control page → **Show on the big screen**, **Share invite** | Works (automated); try the share sheet on a phone by hand |
+| 44 | A new host is walked through setup: name, who can come in, the microphone, the code | First visit to the control page on a new laptop | Works (automated) |
+| 45 | A guest sees "You’re in 🎸" the moment they're let in | Knock, then the host taps **Let in** | Works (automated) |
+| 46 | The microphone is explained once before the browser asks | Control page → **Listen for knocks** or **Sync the room** | Works (automated); the browser's own prompt needs a real click |
+
+## Demo day
+
+**Already proven by the automated tests** (200 Python tests and 2 JS tests pass on the latest build, PR #20):
+7, 9, 22, 25 to 34, 36, 38 to 46, plus the code paths behind 5, 8, 16, 17 to 20, 23, 35 and 37. The tests use
+a test tone and a headless browser, so they can't prove the things that need real hardware.
+
+**Needs your hands and devices before the demo** (in this order, about 25 minutes):
+
+| Step | Stories | Devices | What to look for |
+|---|---|---|---|
+| 1. Start Wavelength on the Mac and open `localhost:8765/control` | 44, 42 | Mac | Setup asks four questions once; the name shows in the header |
+| 2. Play Spotify or YouTube on the Mac; let the iPhone in | 3, 7, 45, 39 | Mac, iPhone | "You’re in" on the phone, sound within a few seconds |
+| 3. Turn on **Silence this laptop's speakers** | 5 | Mac, iPhone | The Mac goes quiet, the phone keeps playing |
+| 4. AirPlay the iPhone's music to the Mac | 1, 2 | iPhone, Mac, a second phone | The second phone plays the iPhone's song |
+| 5. **Show on the big screen** on the projector, scan it with a second phone | 43, 11 | Projector, phone | Code readable from across the room; the projector can also be a speaker |
+| 6. **Listen for knocks**, then knock from a phone held near the Mac | 46, 8 | Mac, phone | Explainer first, then the browser's prompt, then ✓ by the name |
+| 7. **Sync the room** with two phones playing | 16 | Mac, 2 phones | "Synced"; a second run says "Already in sync" |
+| 8. Ask for a song, chat and react from two phones | 26, 27 | 2 phones | Shows on the other phone and the Mac within seconds |
+| 9. **Watch together**: an .mp4 from the home drive, then a YouTube link | 29, 35 | Mac, phone, projector | Same frame on every screen; pause pauses all |
+| 10. Pair the iPhone, send photos, open a video from the drive | 17 to 19, 25 | iPhone | Lands in **Wavelength Shared**; the video plays within a second |
+| 11. **Phone remote** for the projector | 37 | Paired iPhone, Mac | Mac asks for Accessibility first (you allow it) |
+| 12. Lock the iPhone for 5 minutes while it plays | 21 | iPhone | The page says whether the music ever stopped |
+| 13. Android host (only if you'll show it) | 24 | Android phone | Install the app first; it's not connected to this Mac now |
+
+**Not shown in a Mac demo:** 4 and 6 (Lenovo/Windows host), 14 (one Mac app's sound only), 12, 13 and 15 (not possible
+today; 24 covers Android).
 
 ## How to run the new ones
 

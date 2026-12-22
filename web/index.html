@@ -180,6 +180,15 @@
   .chat-form input { flex: 1; min-width: 0; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); font-size: 16px; }
   .chat-form button { flex: none; padding: 0 18px; border: 0; border-radius: 999px; background: var(--accent); color: var(--accent-fg); font-weight: 800; font-size: 15px; cursor: pointer; }
   .chat-form button:disabled { opacity: .5; cursor: default; }
+  .chat-log li.big .bubble { background: none; padding: 2px 4px; }
+  .chat-log li.big .text { font-size: 38px; line-height: 1.1; }
+  .chat-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; }
+  .chat-top .hint { margin: 0; }
+  .chat-sound { flex: none; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); font-size: 13px; cursor: pointer; }
+  .chat-quick { display: flex; gap: 6px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
+  .chat-quick button { flex: none; width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface-2); font-size: 21px; cursor: pointer; }
+  .chat-quick button:active { transform: scale(.9); }
+  .chat-quick button:disabled { opacity: .5; }
   .chat-msg { margin: 6px 0 0; font-size: 13px; color: var(--danger, #ff6b6b); min-height: 1.2em; }
   /* ---------------------------------------------------------------- cards and rows */
   /* ---------------------------------------------------------------- the door (knock to join) */
@@ -380,8 +389,8 @@
       <span class="me" id="waitEmoji">🎧</span>
       <h2 id="waitTitle">Knocking…</h2>
       <p id="waitText">Hold your phone near the host's laptop with the volume up, so it can hear you're in the room.</p>
-      <span class="heard-chip" id="heardChip">Not heard yet</span>
-      <button class="door-btn quiet" id="knockAgain" type="button">Knock again</button>
+      <span class="heard-chip" id="heardChip" hidden>✓ Heard in the room</span>
+      <button class="door-btn quiet" id="knockAgain" type="button" hidden>Play my knock</button>
     </div>
   </section>
 
@@ -459,8 +468,12 @@
   </section>
   <section class="card" id="chat" hidden>
     <h2>Party chat</h2>
-    <p class="hint">Only people in this party see it. It's gone when the host stops Wavelength.</p>
+    <div class="chat-top">
+      <p class="hint">🔒 Only this party sees it. Gone when the host stops Wavelength.</p>
+      <button type="button" class="chat-sound" id="chatSound" aria-pressed="true" aria-label="Sound for new messages">🔔 On</button>
+    </div>
     <ul class="chat-log" id="chatLog" aria-live="polite"></ul>
+    <div class="chat-quick" id="chatQuick" aria-label="Send an emoji"></div>
     <form class="chat-form" id="chatForm">
       <input id="chatText" maxlength="300" autocomplete="off" enterkeyhint="send" placeholder="Say something to the room" aria-label="Message to the party">
       <button type="submit" id="chatBtn">Send</button>
@@ -612,6 +625,44 @@
   }
   var card = $('chat'), log = $('chatLog'), msg = $('chatMsg'), lastSeq = -1, lastKey = '';
 
+  // A soft ping when someone else says something, so the room knows the chat is going. Never for your own
+  // messages or the ones already there when the page opened, at most one every 4 s, and it can be turned off.
+  var heardSeq = null, lastPing = 0, soundOn = true;
+  try { soundOn = localStorage.getItem('wl.chatSound') !== 'off'; } catch (e) { /* private mode */ }
+  function showSound() {
+    $('chatSound').textContent = soundOn ? '🔔 On' : '🔕 Off';
+    $('chatSound').setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+  }
+  showSound();
+  $('chatSound').addEventListener('click', function () {
+    soundOn = !soundOn;
+    try { localStorage.setItem('wl.chatSound', soundOn ? 'on' : 'off'); } catch (e) { /* private mode */ }
+    showSound();
+  });
+  function pingFor(list) {
+    var newest = 0, fresh = false;
+    list.forEach(function (m) {
+      if (m.seq > newest) newest = m.seq;
+      if (!m.mine && heardSeq !== null && m.seq > heardSeq) fresh = true;
+    });
+    if (heardSeq === null || newest > heardSeq) heardSeq = newest;
+    if (!fresh || !soundOn || Date.now() - lastPing < 4000) return;
+    lastPing = Date.now();
+    if (window.wavelength && window.wavelength.ping) window.wavelength.ping();
+  }
+
+  // Quick emoji: one tap sends it to the room. A message that's only emoji shows big.
+  var QUICK = ['🔥', '😂', '🙌', '❤️', '🎉', '💃', '🕺', '👏'];
+  var EMOJI_ONLY = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\u200d|\ufe0f|\s)+$/u;
+  function bigEmoji(text) { return text.length <= 12 && EMOJI_ONLY.test(text) && /\p{Extended_Pictographic}/u.test(text); }
+  QUICK.forEach(function (e) {
+    var b = node('button', '', e);
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Send ' + e);
+    b.addEventListener('click', function () { send(e); });
+    $('chatQuick').appendChild(b);
+  });
+
   // Song requests and chat share one spot: two tabs. New messages from others show as a badge on Chat.
   var seenSeq = null, newestOther = 0;
   function showPartyTab(tab) {
@@ -663,6 +714,7 @@
     newestOther = others.length ? others[others.length - 1].seq : 0;
     if (seenSeq === null || document.body.getAttribute('data-ptab') === 'chat') seenSeq = newestOther;
     showBadge(d.messages);
+    pingFor(d.messages);
     // only redraw when something changed, so a guest's open reaction picker isn't closed by the poll
     var key = d.seq + ':' + d.messages.length + ':' + d.messages.map(function (m) {
       return m.reactions.map(function (r) { return r.emoji + r.count + (r.mine ? 1 : 0); }).join('');
@@ -674,7 +726,7 @@
     while (log.firstChild) log.removeChild(log.firstChild);
     if (!d.messages.length) log.appendChild(node('li', 'chat-empty', 'No messages yet. Say hi to the room.'));
     d.messages.forEach(function (m) {
-      var li = node('li', (m.mine ? 'mine' : '') + (m.host ? ' host' : ''));
+      var li = node('li', (m.mine ? 'mine' : '') + (m.host ? ' host' : '') + (bigEmoji(m.text) ? ' big' : ''));
       li.appendChild(node('span', 'face', m.emoji));
       var b = node('div', 'bubble');
       b.appendChild(node('span', 'who', (m.mine ? 'You' : m.by) + ' · ' + clock(m.at)));
@@ -723,17 +775,24 @@
     return call('GET', '/api/chat').then(render, function (e) { if (e.status === 403) card.hidden = true; });
   }
 
+  function send(text, typed) {
+    var quick = $('chatQuick').getElementsByTagName('button');
+    $('chatBtn').disabled = true;
+    for (var i = 0; i < quick.length; i++) quick[i].disabled = true;
+    lastKey = '';
+    call('POST', '/api/chat', { text: text }).then(function (d) {
+      if (typed) $('chatText').value = '';
+      render(d);
+      log.scrollTop = log.scrollHeight;
+    }, function (e) { say(e.message); }).then(function () {
+      $('chatBtn').disabled = false;
+      setTimeout(function () { for (var i = 0; i < quick.length; i++) quick[i].disabled = false; }, 1000);  // one a second
+    });
+  }
   $('chatForm').addEventListener('submit', function (ev) {
     ev.preventDefault();
     var text = $('chatText').value.trim();
-    if (!text) return;
-    $('chatBtn').disabled = true;
-    lastKey = '';
-    call('POST', '/api/chat', { text: text }).then(function (d) {
-      $('chatText').value = '';
-      render(d);
-      log.scrollTop = log.scrollHeight;
-    }, function (e) { say(e.message); }).then(function () { $('chatBtn').disabled = false; });
+    if (text) send(text, true);
   });
 
   document.addEventListener('visibilitychange', refresh);
@@ -1685,17 +1744,35 @@
   }
 
   function knockTones() {
-    // Play the code now and every few seconds, until the host answers. Needs the AudioContext made in the tap.
-    clearTimeout(door.toneTimer);
-    if (!door.ctx || !door.code || !window.KnockTone) return;
-    if (!door.hearing) { door.toneTimer = setTimeout(knockTones, 1000); return; }   // nobody's listening: stay quiet
+    // The phone stays quiet while it waits: the code tone plays only when the guest taps "Play my knock", once,
+    // and only while the host's laptop is listening. Needs the AudioContext made in a tap.
+    clearTimeout(door.toneTimer); door.toneTimer = null;
+    if (!door.ctx || !door.code || !window.KnockTone || !door.hearing) return;
     try {
       if (door.ctx.state !== 'running') door.ctx.resume();
       if (!door.out) { door.out = door.ctx.createGain(); door.out.connect(door.ctx.destination); }
       KnockTone.play(door.ctx, door.code, 0, undefined, door.out);
     }
     catch (e) { /* tones are a bonus: the host can still let the guest in without them */ }
-    door.toneTimer = setTimeout(knockTones, KnockTone.sequenceMs() + 1700);
+  }
+
+  // Let in: a soft two-note chime and a buzz of the phone, instead of any sound while waiting.
+  function arrivedChime(ctx) {
+    try { if (navigator.vibrate) navigator.vibrate([70, 50, 70]); } catch (e) { /* not on iPhone */ }
+    if (!ctx) return;
+    try {
+      if (ctx.state !== 'running') ctx.resume();
+      var t = ctx.currentTime + 0.02;
+      [[659.25, 0], [987.77, 0.14]].forEach(function (n) {
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sine'; o.frequency.value = n[0];
+        g.gain.setValueAtTime(0.0001, t + n[1]);
+        g.gain.exponentialRampToValueAtTime(0.12, t + n[1] + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + n[1] + 0.45);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(t + n[1]); o.stop(t + n[1] + 0.5);
+      });
+    } catch (e) { /* the welcome screen still shows */ }
   }
 
   function showDoorForm(lead, msg) {
@@ -1715,25 +1792,21 @@
     door.el.waitEmoji.textContent = visitor.emoji;
     var heard = !!visitor.heard, pc = friendlyName(pcName), near = pcName ? pc : 'the host’s laptop';
     door.el.wait.className = 'knocking' + (heard ? ' heard' : '');
-    if (!heard && !door.hearing) {
-      // The host's laptop isn't listening for knocks, so holding the phone near it would do nothing: just wait.
-      door.el.waitTitle.textContent = 'Waiting for the host to let you in…';
-      door.el.waitText.textContent = 'They’ll see ' + visitor.emoji + ' ' + visitor.name + ' at the door and tap Let in.';
-      door.el.chip.hidden = true;
+    door.el.waitTitle.textContent = 'Waiting for the host to let you in…';
+    var told = 'They’ll see ' + visitor.emoji + ' ' + visitor.name + ' at the door and tap Let in. Your phone will chime when you’re in.';
+    if (heard) {
+      door.el.waitText.textContent = told;
+      door.el.chip.hidden = false; door.el.chip.textContent = '✓ Heard in the room';
       door.el.again.hidden = true;
       return;
     }
-    door.el.chip.hidden = false;
-    door.el.waitTitle.textContent = heard ? 'The host can hear you' : 'Knocking…';
-    var waited = door.knockedAt ? (Date.now() - door.knockedAt) / 1000 : 0;
-    door.el.waitText.textContent = heard
-      ? 'You’re on the list. Waiting for the host to let you in.'
-      : waited > 15
-        ? 'The host can still let you in. To show you’re in the room, turn your volume up and hold the phone near ' + near + '.'
-        : 'Hold your phone near ' + near + ' with the volume up, so it can hear you’re in the room.';
-    door.el.chip.textContent = heard ? '✓ Heard in the room' : 'Listening for your phone…';
-    door.el.again.hidden = heard;
-    door.el.again.textContent = door.ctx ? 'Knock again' : 'Play my knock';     // after a reload, sound needs a tap
+    door.el.chip.hidden = true;
+    // Holding the phone near the laptop only does something while it listens, and the tone is the guest's choice.
+    door.el.again.hidden = !door.hearing;
+    door.el.waitText.textContent = door.hearing
+      ? told + ' Want a ✓ for being in the room? Hold your phone near ' + near + ' and tap Play my knock.'
+      : told;
+    door.el.again.textContent = 'Play my knock';
   }
 
   function enterParty() {
@@ -1741,6 +1814,7 @@
     clearTimeout(door.pollTimer);
     door.open = false;
     document.body.classList.remove('at-door');
+    arrivedChime(tapped);
     if (tapped && !listening) start(tapped);       // the Knock tap already allowed sound: play straight away
     else setStatus('Stopped', false, 'You’re in! Tap play to listen.');
     welcome(!!tapped);
@@ -1828,7 +1902,6 @@
         door.hearing = !!res.body.hearing;
         door.knockedAt = Date.now();
         showWaiting(res.body);
-        knockTones();
         checkDoor();
       }, function () { stopKnockTones(); showDoorForm(door.el.lead.textContent, 'Can’t reach the host. Check the Wi-Fi.'); });
   }
@@ -1851,7 +1924,6 @@
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* older Safari */ }
     if (!door.ctx && AC) { try { door.ctx = new AC(); } catch (e) { door.ctx = null; } }
     if (!door.knockedAt) door.knockedAt = Date.now();
-    door.el.again.textContent = 'Knock again';
     knockTones();
   });
 
@@ -1859,8 +1931,30 @@
   checkDoor();
   rafId = requestAnimationFrame(frame);
 
+  // A soft two-note ping for a new chat message, on top of the music. Only when this page can make sound.
+  var pings = 0;
+  function chatPing() {
+    pings++;
+    try { if (navigator.vibrate && !listening) navigator.vibrate(25); } catch (e) { /* not on iPhone */ }
+    if (!ctx || ctx.state !== 'running') return;
+    try {
+      var t = ctx.currentTime + 0.01;
+      [[1046.5, 0], [1318.5, 0.09]].forEach(function (n) {
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sine'; o.frequency.value = n[0];
+        g.gain.setValueAtTime(0.0001, t + n[1]);
+        g.gain.exponentialRampToValueAtTime(0.05, t + n[1] + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + n[1] + 0.18);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(t + n[1]); o.stop(t + n[1] + 0.2);
+      });
+    } catch (e) { /* the badge still shows */ }
+  }
+
   // For automated tests.
   window.wavelength = {
+    ping: chatPing,
+    pings: function () { return pings; },
     state: function () {
       return { listening: listening, status: ui.status.textContent, underruns: underruns, delayMs: delayMs,
                rate: fmt && fmt.rate, ctxState: ctx && ctx.state,
