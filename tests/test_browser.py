@@ -310,6 +310,41 @@ def test_guest_knock_is_honest_and_shows_who_is_here(server, browser):
     guest.close()
 
 
+def test_host_names_the_party_and_guests_see_it(server, browser):
+    """A new host is asked once for the party's name; guests see it at the door and in the tab title."""
+    ip = wifi_ip()
+    if ip is None:
+        pytest.skip("needs a Wi-Fi or Ethernet address, so the page counts as a guest")
+    host = browser.new_page()
+    errors = watch_errors(host)
+    host.goto(server + "/control")
+    try:
+        host.wait_for_selector("#namePartyCard:not([hidden])", timeout=5000)
+        host.fill("#partyName", "Sudhanshu’s party")
+        host.click("#partySave")
+        host.wait_for_selector("#partyLine:not([hidden])", timeout=5000)
+        assert host.inner_text("#partyShow") == "Sudhanshu’s party" and host.is_hidden("#namePartyCard")
+        host.wait_for_function("document.title.startsWith('Sudhanshu’s party')", timeout=5000)
+
+        guest = browser.new_page()
+        json_post(server + "/api/door", {"mode": "ask"})
+        guest.goto(server.replace("127.0.0.1", ip) + "/")
+        guest.wait_for_function("document.getElementById('doorTitle').textContent === 'Join Sudhanshu’s party'",
+                                timeout=5000)
+        assert guest.title().startswith("Sudhanshu’s party")
+        guest.close()
+
+        host.click("#partyRename")                                      # rename later
+        assert host.input_value("#partyName") == "Sudhanshu’s party"
+        host.fill("#partyName", "Rooftop")
+        host.press("#partyName", "Enter")
+        host.wait_for_function("document.getElementById('partyShow').textContent === 'Rooftop'", timeout=5000)
+        assert errors == []
+    finally:
+        json_post(server + "/api/party", {"name": ""})
+        host.close()
+
+
 def test_host_devices_see_the_drive_link(server, browser):
     page = browser.new_page()
     page.goto(server + "/")

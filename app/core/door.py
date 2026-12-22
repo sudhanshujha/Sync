@@ -19,7 +19,9 @@ Modes: "open" lets anyone on the Wi-Fi listen (Wavelength 1.0's behaviour), "ask
 
 import asyncio
 import hashlib
+import json
 import logging
+import os
 import re
 import secrets
 import time
@@ -60,6 +62,15 @@ def clean_name(value) -> str:
     if not name:
         raise ValueError("Type your name so the host knows who's knocking")
     return name[:24]
+
+
+PARTY_MAX = 32
+
+
+def clean_party(value) -> str:
+    """A party name, e.g. "Sudhanshu's party". Empty means not named yet."""
+    name = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f<>]", "", str(value or ""))).strip()
+    return name[:PARTY_MAX].strip()
 
 
 def device_label(user_agent) -> str:
@@ -112,8 +123,9 @@ class Door(Service):
     name = "door"
     trust = LOCAL            # no streams; only its HTTP routes are used
 
-    def __init__(self, mode="ask", now=time.time, home=None):
-        """home: (request) -> True for the host's own paired devices, which are always in."""
+    def __init__(self, mode="ask", now=time.time, home=None, path=None):
+        """home: (request) -> True for the host's own paired devices, which are always in.
+        path: where to keep the party's name (party.json), or None to keep it in memory only."""
         if mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}")
         self.mode = mode
@@ -128,6 +140,32 @@ class Door(Service):
         self._wrong = {}             # ip -> wrong guesses at the current code
         self._wrong_all = 0
         self._hearing_until = 0     # the control page is listening for knock tones until then
+        self.path = path
+        self.party = self._load_party()
+
+    # ---- the party's name
+    def _load_party(self):
+        if not self.path or not os.path.exists(self.path):
+            return ""
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                return clean_party(json.load(f).get("name"))
+        except (OSError, ValueError, AttributeError) as e:
+            log.warning("Couldn't read the party name (%s)", e)
+            return ""
+
+    def set_party(self, name):
+        self.party = clean_party(name)
+        if self.path:
+            try:
+                os.makedirs(os.path.dirname(self.path), exist_ok=True)
+                tmp = self.path + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump({"name": self.party}, f)
+                os.replace(tmp, self.path)
+            except OSError as e:
+                log.error("Couldn't save the party name: %s", e)
+        return self.party
 
     # ---- admission, used by the gateway
     def visitor_for(self, request):
@@ -342,7 +380,7 @@ class Door(Service):
             if v is not None:
                 listening[v.id] = listening.get(v.id, 0) + 1
         code, left = self.join_code()
-        return {"mode": self.mode, "joinCode": code, "joinCodeLeft": left, "hearing": self.hearing(),
+        return {"mode": self.mode, "party": self.party, "joinCode": code, "joinCodeLeft": left, "hearing": self.hearing(),
                 "waiting": [v.public() for v in visitors if v.status == "waiting"],
                 "guests": [{**v.public(), "connected": listening.get(v.id, 0)}
                            for v in visitors if v.status == "admitted"],
@@ -366,13 +404,15 @@ class Door(Service):
                 ("POST", "/api/guests/{id}/uncohost", self.api_uncohost),
                 ("POST", "/api/presence", self.api_presence),
                 ("POST", "/api/presence/listening", self.api_hearing),
-                ("GET", "/api/people", self.api_people)]
+                ("GET", "/api/people", self.api_people),
+                ("POST", "/api/party", self.api_party)]
 
     # guest side
     async def api_door(self, request):
         visitor = self.visitor_for(request)
         return web.json_response({"mode": self.mode, "admitted": self.admits(request),
                                   "visitor": visitor.own() if visitor else None, "hearing": self.hearing(),
+                                  "party": self.party,
                                   "here": self.people(request)["count"],
                                   "emojis": list(EMOJIS)}, headers={"Cache-Control": "no-store"})
 
@@ -444,6 +484,11 @@ class Door(Service):
     @local_only
     async def api_uncohost(self, request):
         self.set_cohost(request.match_info["id"], False)
+        return web.json_response(self.lobby())
+
+    @local_only
+    async def api_party(self, request):
+        self.set_party((await read_json(request)).get("name"))
         return web.json_response(self.lobby())
 
     @local_only
