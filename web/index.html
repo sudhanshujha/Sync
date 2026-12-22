@@ -56,6 +56,14 @@
   .movie-on { display: flex; align-items: center; gap: 12px; margin: 14px 0 0; padding: 12px 14px; border-radius: 16px;
               background: var(--surface); border: 1px solid rgba(var(--accent-rgb), .45); color: var(--fg); text-decoration: none; }
   .movie-on[hidden] { display: none; }
+  /* ---------------------------------------------------------------- who's here */
+  .people { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+  .people[hidden] { display: none; }
+  .people .face { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px 3px 6px; border-radius: 999px;
+                  background: var(--surface-2, rgba(127,127,127,.14)); color: var(--fg, inherit); font-weight: 600; }
+  .people .face.off { opacity: .55; }
+  .people .face.you { box-shadow: inset 0 0 0 1.5px rgba(var(--accent-rgb), .55); }
+  .people .more { font-weight: 600; }
   .movie-icon { font-size: 28px; }
   .movie-text { flex: 1; min-width: 0; display: grid; }
   .movie-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -355,6 +363,7 @@
   <p class="eyebrow">Now playing</p>
   <h1 id="title">This PC</h1>
   <p id="source">Tap play to hear this PC's sound</p>
+  <p class="people" id="people" hidden aria-label="Who's here"></p>
 
   <div class="stage"><canvas id="viz" aria-hidden="true"></canvas><span class="watermark" aria-hidden="true">〰 Made with Wavelength</span></div>
 
@@ -1666,6 +1675,7 @@
     // Play the code now and every few seconds, until the host answers. Needs the AudioContext made in the tap.
     clearTimeout(door.toneTimer);
     if (!door.ctx || !door.code || !window.KnockTone) return;
+    if (!door.hearing) { door.toneTimer = setTimeout(knockTones, 1000); return; }   // nobody's listening: stay quiet
     try {
       if (door.ctx.state !== 'running') door.ctx.resume();
       if (!door.out) { door.out = door.ctx.createGain(); door.out.connect(door.ctx.destination); }
@@ -1690,16 +1700,25 @@
     door.open = true;
     door.el.form.hidden = true; door.el.wait.hidden = false;
     door.el.waitEmoji.textContent = visitor.emoji;
-    var heard = !!visitor.heard, pc = friendlyName(pcName);
+    var heard = !!visitor.heard, pc = friendlyName(pcName), near = pcName ? pc : 'the host’s laptop';
     door.el.wait.className = 'knocking' + (heard ? ' heard' : '');
+    if (!heard && !door.hearing) {
+      // The host's laptop isn't listening for knocks, so holding the phone near it would do nothing: just wait.
+      door.el.waitTitle.textContent = 'Waiting for the host to let you in…';
+      door.el.waitText.textContent = 'They’ll see ' + visitor.emoji + ' ' + visitor.name + ' at the door and tap Let in.';
+      door.el.chip.hidden = true;
+      door.el.again.hidden = true;
+      return;
+    }
+    door.el.chip.hidden = false;
     door.el.waitTitle.textContent = heard ? 'The host can hear you' : 'Knocking…';
     var waited = door.knockedAt ? (Date.now() - door.knockedAt) / 1000 : 0;
     door.el.waitText.textContent = heard
       ? 'You’re on the list. Waiting for the host to let you in.'
       : waited > 15
-        ? 'Not heard yet? That’s fine: the host can still let you in. To get the tick, turn your volume up and hold the phone near ' + (pcName ? pc : 'the host’s laptop') + '.'
-        : 'Hold your phone near ' + (pcName ? pc : 'the host’s laptop') + ' with the volume up, so it can hear you’re in the room.';
-    door.el.chip.textContent = heard ? '✓ Heard in the room' : 'Not heard yet';
+        ? 'The host can still let you in. To show you’re in the room, turn your volume up and hold the phone near ' + near + '.'
+        : 'Hold your phone near ' + near + ' with the volume up, so it can hear you’re in the room.';
+    door.el.chip.textContent = heard ? '✓ Heard in the room' : 'Listening for your phone…';
     door.el.again.hidden = heard;
     door.el.again.textContent = door.ctx ? 'Knock again' : 'Play my knock';     // after a reload, sound needs a tap
   }
@@ -1715,6 +1734,7 @@
 
   function applyDoor(d) {
     renderEmojis(d.emojis || []);
+    door.hearing = !!d.hearing;
     var v = d.visitor;
     var wasIn = document.body.classList.contains('in-party');
     document.body.classList.toggle('in-party', !!d.admitted);    // song requests and chat wait for this
@@ -1725,7 +1745,8 @@
     else if (d.mode === 'locked') { stopKnockTones(); showDoorForm('The door is locked. Ask the host to open it.'); door.el.btn.disabled = true; }
     else if (v && v.status === 'declined') { stopKnockTones(); showDoorForm('The host didn’t let you in this time.'); door.el.btn.textContent = 'Knock again'; }
     else if (v && v.status === 'removed') { stopKnockTones(); showDoorForm('The host removed you from the party.'); door.el.btn.textContent = 'Knock again'; }
-    else showDoorForm('The host lets guests in. Say who you are.');
+    else showDoorForm(d.here ? (d.here === 1 ? '1 person is' : d.here + ' people are') + ' here already. Say who you are and the host will let you in.'
+                             : 'The host lets guests in. Say who you are.');
     return false;
   }
 
@@ -1761,6 +1782,7 @@
         door.el.code.value = '';
         if (res.body.status === 'admitted') { document.body.classList.add('in-party'); document.dispatchEvent(new Event('wavelength:in')); enterParty(); return; }
         door.code = res.body.code;
+        door.hearing = !!res.body.hearing;
         door.knockedAt = Date.now();
         showWaiting(res.body);
         knockTones();
@@ -1901,6 +1923,51 @@
   document.addEventListener('wavelength:in', check);
   document.addEventListener('visibilitychange', check);
   setInterval(check, 3000);
+  check();
+})();
+</script>
+<script>
+// Who's here: everyone's emoji and name, so it feels like a party, not a stream.
+(function () {
+  'use strict';
+  var row = document.getElementById('people'), key = '';
+  var MAX = 6;
+  function render(d) {
+    var people = (d.people || []).slice().sort(function (a, b) { return (b.you ? 1 : 0) - (a.you ? 1 : 0); });
+    var k = JSON.stringify([people, d.unnamed]);
+    if (k === key) return;
+    key = k;
+    row.textContent = '';
+    var total = people.length + (d.unnamed || 0);
+    row.hidden = total < 1;
+    if (!total) return;
+    var label = document.createElement('span');
+    var alone = total === 1 && people.length === 1 && people[0].you;
+    label.textContent = alone ? 'Just you so far. Others show up here as they join.' : total + ' here:';
+    row.appendChild(label);
+    if (alone) return;
+    people.slice(0, MAX).forEach(function (p) {
+      var f = document.createElement('span');
+      f.className = 'face' + (p.listening ? '' : ' off') + (p.you ? ' you' : '');
+      f.textContent = p.emoji + ' ' + (p.you ? 'You' : p.name) + (p.cohost ? ' ★' : '');
+      if (p.cohost) f.title = p.name + ' is a co-host';
+      row.appendChild(f);
+    });
+    var more = Math.max(0, people.length - MAX) + (d.unnamed || 0);
+    if (more) {
+      var m = document.createElement('span'); m.className = 'more';
+      m.textContent = '+' + more + (people.length ? ' more' : ' listening');
+      row.appendChild(m);
+    }
+  }
+  function check() {
+    if (!document.body.classList.contains('in-party') || document.hidden) return;
+    fetch('/api/people', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { if (d && d.people) render(d); }).catch(function () {});
+  }
+  document.addEventListener('wavelength:in', check);
+  document.addEventListener('visibilitychange', check);
+  setInterval(check, 4000);
   check();
 })();
 </script>

@@ -47,6 +47,7 @@ JOIN_CODE_S = 5 * 60        # how long a join code shows before a new one
 JOIN_GRACE_S = 60           # the code before stays good this long after it changes
 MAX_WRONG_EACH = 5          # wrong codes one address may try per code
 MAX_WRONG_ALL = 20          # wrong codes from everyone before the code is replaced
+HEARING_FOR_S = 25          # the control page says it's listening for knocks at least this often
 
 
 def clean_code(value) -> str:
@@ -126,6 +127,7 @@ class Door(Service):
         self._old_join = None        # (code, good until)
         self._wrong = {}             # ip -> wrong guesses at the current code
         self._wrong_all = 0
+        self._hearing_until = 0     # the control page is listening for knock tones until then
 
     # ---- admission, used by the gateway
     def visitor_for(self, request):
@@ -307,6 +309,31 @@ class Door(Service):
             self._close([ws for ws, v in self._sockets.items() if v is None or v.status != "admitted"],
                         CLOSE_DOOR_SHUT, "Knock to join")
 
+    def set_hearing(self, on):
+        self._hearing_until = self.now() + HEARING_FOR_S if on else 0
+
+    def hearing(self) -> bool:
+        """Is the host's laptop listening for knock tones right now? If not, asking a guest to hold the phone near
+        it is a job that does nothing."""
+        return self.now() < self._hearing_until
+
+    def people(self, request) -> dict:
+        """Who's here, for the guests: emoji, name and co-host only, never addresses or devices. Someone not let in
+        yet gets only the count."""
+        self._expire()
+        me = self.visitor_for(request)
+        listening = {}
+        for v in self._sockets.values():
+            if v is not None:
+                listening[v.id] = listening.get(v.id, 0) + 1
+        guests = sorted((v for v in self._by_id.values() if v.status == "admitted"), key=lambda v: v.knocked_at)
+        unnamed = sum(1 for v in self._sockets.values() if v is None)
+        if not self.admits(request):
+            return {"count": len(guests) + unnamed}
+        return {"count": len(guests) + unnamed, "unnamed": unnamed,
+                "people": [{"name": v.name, "emoji": v.emoji, "cohost": v.cohost, "you": v is me,
+                            "listening": listening.get(v.id, 0) > 0} for v in guests]}
+
     def lobby(self) -> dict:
         self._expire()
         visitors = sorted(self._by_id.values(), key=lambda v: v.knocked_at)
@@ -315,7 +342,7 @@ class Door(Service):
             if v is not None:
                 listening[v.id] = listening.get(v.id, 0) + 1
         code, left = self.join_code()
-        return {"mode": self.mode, "joinCode": code, "joinCodeLeft": left,
+        return {"mode": self.mode, "joinCode": code, "joinCodeLeft": left, "hearing": self.hearing(),
                 "waiting": [v.public() for v in visitors if v.status == "waiting"],
                 "guests": [{**v.public(), "connected": listening.get(v.id, 0)}
                            for v in visitors if v.status == "admitted"],
@@ -337,14 +364,20 @@ class Door(Service):
                 ("POST", "/api/guests/{id}/remove", self.api_remove),
                 ("POST", "/api/guests/{id}/cohost", self.api_cohost),
                 ("POST", "/api/guests/{id}/uncohost", self.api_uncohost),
-                ("POST", "/api/presence", self.api_presence)]
+                ("POST", "/api/presence", self.api_presence),
+                ("POST", "/api/presence/listening", self.api_hearing),
+                ("GET", "/api/people", self.api_people)]
 
     # guest side
     async def api_door(self, request):
         visitor = self.visitor_for(request)
         return web.json_response({"mode": self.mode, "admitted": self.admits(request),
-                                  "visitor": visitor.own() if visitor else None,
+                                  "visitor": visitor.own() if visitor else None, "hearing": self.hearing(),
+                                  "here": self.people(request)["count"],
                                   "emojis": list(EMOJIS)}, headers={"Cache-Control": "no-store"})
+
+    async def api_people(self, request):
+        return web.json_response(self.people(request), headers={"Cache-Control": "no-store"})
 
     async def api_knock(self, request):
         if not same_origin(request):
@@ -359,7 +392,7 @@ class Door(Service):
             return web.json_response({"error": str(e)}, status=400)
         except PermissionError as e:
             return web.json_response({"error": str(e)}, status=429 if "fast" in str(e) or "full" in str(e) else 403)
-        resp = web.json_response(visitor.own())
+        resp = web.json_response({**visitor.own(), "hearing": self.hearing()})
         resp.set_cookie(COOKIE, token, max_age=PASS_HOURS * 3600, httponly=True, samesite="Strict", path="/")
         return resp
 
@@ -412,6 +445,11 @@ class Door(Service):
     async def api_uncohost(self, request):
         self.set_cohost(request.match_info["id"], False)
         return web.json_response(self.lobby())
+
+    @local_only
+    async def api_hearing(self, request):
+        self.set_hearing(bool((await read_json(request)).get("on")))
+        return web.json_response({"hearing": self.hearing()})
 
     @local_only
     async def api_presence(self, request):
