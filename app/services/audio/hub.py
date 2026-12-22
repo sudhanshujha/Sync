@@ -4,11 +4,39 @@ import itertools
 import logging
 import struct
 
+import numpy as np
+
 from ...core.fanout import Fanout
 
 HEADER = struct.Struct("<d")    # server time (ms) of a chunk's first sample, sent before its PCM
 
 log = logging.getLogger("wavelength")
+
+FADE_S = 0.5    # On air and Just me fade the computer's own sound in and out over this long
+
+
+class Gate:
+    """On air or not: lets this computer's own sound through, fading it in and out instead of cutting it.
+    Off and settled, it lets nothing through, so no audio frames go out at all."""
+
+    def __init__(self, on=True):
+        self.target = self.gain = 1.0 if on else 0.0
+
+    def set(self, on):
+        self.target = 1.0 if on else 0.0
+
+    def apply(self, pcm, rate, channels):
+        """16-bit PCM in; the PCM to send, or None for nothing."""
+        if self.gain == self.target:
+            return pcm if self.gain else None
+        x = np.frombuffer(pcm, "<i2").reshape(-1, channels).astype(np.float32)
+        step = 1.0 / (FADE_S * rate)
+        ramp = self.gain + step * np.arange(1, len(x) + 1) * (1 if self.target > self.gain else -1)
+        ramp = np.clip(ramp, 0.0, 1.0)
+        self.gain = float(ramp[-1]) if len(ramp) else self.gain
+        if (self.target - self.gain) * (1 if self.target else -1) <= 0:
+            self.gain = self.target
+        return (x * ramp[:, None]).astype("<i2").tobytes()
 _join_order = itertools.count()
 
 
@@ -49,6 +77,7 @@ class ChannelHub(Fanout):
         self.pc_name = pc_name
         self.channel_id = channel_id
         self.channel_name = channel_name
+        self.gate = Gate()
 
     @property
     def listeners(self):
@@ -70,7 +99,17 @@ class ChannelHub(Fanout):
             listener.push_format(msg)
 
     def _on_write(self, frame):
-        payload = HEADER.pack(frame.ts) + frame.data     # packed once, shared by every listener
+        """A chunk of this computer's own sound: it goes out only while the host is on air."""
+        if self.format is None:
+            return
+        params = self.format.params
+        data = self.gate.apply(frame.data, params["rate"], params["channels"])
+        if data is not None:
+            self.deliver(frame.ts, data)
+
+    def deliver(self, ts, data):
+        """Send a chunk to every listener as it is (a guest's phone playing into the room goes straight here)."""
+        payload = HEADER.pack(ts) + data     # packed once, shared by every listener
         for listener in self.listeners:
             listener.push_audio(payload)
 

@@ -273,7 +273,7 @@ def test_host_header_shows_who_is_here(server, browser):
     host.wait_for_selector("#liveKnock:not([hidden])", timeout=5000)
     host.click("#liveLetIn")
     host.locator("#liveWho .face", has_text="Meera").wait_for(timeout=5000)
-    host.wait_for_function("document.getElementById('liveTitle').textContent.startsWith('Playing ')", timeout=8000)
+    host.wait_for_function("document.getElementById('liveTitle').textContent.startsWith('▶ ')", timeout=8000)
     assert "phone" in host.inner_text("#liveSub")
     assert errors == []
     guest.close()
@@ -312,8 +312,9 @@ def test_guest_knock_is_honest_and_shows_who_is_here(server, browser):
     guest.wait_for_selector("#people:not([hidden])", timeout=8000)
     row = guest.inner_text("#people")
     assert row.startswith("Just you so far") or "You" in row, row    # alone, or among the others let in earlier
-    # one screen: one volume number, three big buttons, no drive link for a guest
-    assert guest.locator(".party-tabs > *").all_inner_texts() == ["🎵\nAsk for a song", "💬\nChat", "🎬\nWatch"]
+    # one screen: one volume number, four big buttons, no drive link for a guest
+    assert guest.locator(".party-tabs > *").all_inner_texts() == ["🎸\nPlay", "🎵\nAsk for a song", "💬\nChat",
+                                                                  "🎬\nWatch"]
     assert guest.locator("#boost, #background").count() == 0 and guest.is_hidden("#filesLink")
     assert errors == []
     guest.close()

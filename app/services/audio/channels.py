@@ -130,6 +130,12 @@ class Channel:
         self.hub = hub
         self.worker = None              # its MediaSource adapter, created on first listen
         self.delay = DEFAULT_DELAY_MS   # shared playback delay of this channel's listeners (ms)
+        self.side_owner = None          # a side room a guest made: (key, name, emoji) of its owner; never saved
+        self.feed_label = None          # while a guest's phone plays into this channel: whose ("Riya 🎸")
+
+    @property
+    def side(self):
+        return self.side_owner is not None
 
 
 class ChannelManager:
@@ -147,18 +153,25 @@ class ChannelManager:
         self.test_mode = test_mode
         self.app_capture_ok, self.app_capture_reason = app_capture
         self.channels = {}
+        self.on_air = True          # the host's computer sends its own sound out (False: "Just me")
         for cfg in store.load():
             self._add(cfg)
 
     def _add(self, cfg):
         hub = ChannelHub(self.loop, self.pc_name, cfg["id"], cfg["name"])
+        hub.gate = type(hub.gate)(self.on_air)
         ch = Channel(cfg["id"], cfg["name"], cfg["source"], hub)
         self.channels[ch.id] = ch
         return ch
 
     # ---- lookups
     def public_list(self):
-        return [{"id": c.id, "name": c.name} for c in self.channels.values()]
+        return [{"id": c.id, "name": c.name, **({"side": True, "owner": c.side_owner[1]} if c.side else {})}
+                for c in self.channels.values()]
+
+    def main(self):
+        """The party's main room: the first of the host's channels."""
+        return next(c for c in self.channels.values() if not c.side)
 
     def resolve(self, cid):
         return self.channels.get(cid) or next(iter(self.channels.values()))
@@ -178,6 +191,8 @@ class ChannelManager:
         reason = self.unavailable_reason(ch)
         if reason:
             return f"Unavailable: {reason}"
+        if ch.feed_label:
+            return f"Playing from {ch.feed_label}’s phone"
         worker = ch.worker
         if worker is not None and (worker.running or worker.status.startswith("Error")):
             return worker.status
@@ -251,7 +266,7 @@ class ChannelManager:
             ch.hub.send_text(_sync_message(delay))
 
     def _ensure_running(self, ch):
-        if not ch.hub.listeners or self.unavailable_reason(ch):
+        if not ch.hub.listeners or self.unavailable_reason(ch) or ch.side or ch.feed_label:
             return
         if ch.worker is None:
             ch.worker = self.make_source(ch.source)
@@ -283,9 +298,42 @@ class ChannelManager:
         self._changed()
         return self._describe(ch)
 
+    # ---- on air: does this computer's own sound go out?
+    def set_on_air(self, on, fade=True):
+        self.on_air = bool(on)
+        for ch in self.channels.values():
+            ch.hub.gate.set(self.on_air)
+            if not fade:
+                ch.hub.gate.gain = ch.hub.gate.target
+        log.info("%s", "On air: this computer's sound goes out" if self.on_air else "Just me: this computer's sound stays here")
+
+    # ---- a guest's phone playing into a channel (see aux.py)
+    def hand_to_guest(self, ch, label):
+        """Stop this computer's source: a guest's phone plays into the channel now."""
+        ch.feed_label = label
+        if ch.worker is not None and ch.worker.running:
+            ch.worker.stop()
+        ch.hub.reset_format()
+
+    def hand_back(self, ch):
+        """The guest is done: this computer's source plays again, if anyone's listening."""
+        if not ch.feed_label:
+            return
+        ch.feed_label = None
+        ch.hub.reset_format()
+        self._ensure_running(ch)
+
+    def create_side(self, name, owner):
+        """A side room a guest made. owner: (key, name, emoji). It lives until it's closed or left empty."""
+        name = validate_name(name)
+        ch = self._add({"id": slugify(name, self.channels.keys()), "name": name, "source": {"kind": "guest"}})
+        ch.side_owner = tuple(owner)
+        self._changed()
+        return ch
+
     def delete(self, cid):
         ch = self.get(cid)
-        if len(self.channels) == 1:
+        if not ch.side and sum(1 for c in self.channels.values() if not c.side) == 1:
             raise ValueError("You can't delete the last channel")
         if ch.worker is not None:
             ch.worker.stop()
@@ -295,7 +343,8 @@ class ChannelManager:
 
     def _changed(self):
         try:
-            self.store.save([{"id": c.id, "name": c.name, "source": c.source} for c in self.channels.values()])
+            self.store.save([{"id": c.id, "name": c.name, "source": c.source} for c in self.channels.values()
+                             if not c.side])
         except OSError as e:
             log.error("Couldn't save the channel list: %s", e)
         message = self._channels_message()
@@ -306,7 +355,7 @@ class ChannelManager:
         return {"type": "channels", "channels": self.public_list()}
 
     def _describe(self, ch):
-        return {"id": ch.id, "name": ch.name, "source": ch.source, "status": self.status(ch),
+        return {"id": ch.id, "name": ch.name, "source": ch.source, "status": self.status(ch), "side": ch.side,
                 "listeners": [{"id": l.id, "ip": l.ip, "device": l.device, "name": l.name, "role": l.role or "both",
                                "volume": l.volume, "muted": l.muted}
                               for l in self._ordered(ch)],
@@ -316,7 +365,7 @@ class ChannelManager:
         return {"pc": self.pc_name,
                 "channels": [self._describe(c) for c in self.channels.values()],
                 "appCapture": {"supported": self.app_capture_ok, "reason": self.app_capture_reason},
-                "testMode": self.test_mode}
+                "testMode": self.test_mode, "onAir": self.on_air}
 
     def stop_all(self):
         for ch in self.channels.values():
