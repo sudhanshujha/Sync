@@ -85,6 +85,22 @@
   .stage .stage-code[hidden] { display: none; }
   .stage .stage-code strong { font: 800 1.6em ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .12em; color: #fff; }
   .stage .stage-close { position: absolute; top: 16px; right: 16px; padding: 8px 14px; border-radius: 999px; border: 1px solid #334; background: transparent; color: #b8c0cc; font: inherit; cursor: pointer; }
+  .setup { position: fixed; inset: 0; z-index: 55; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,.6); }
+  .setup[hidden], .setup section[hidden] { display: none; }
+  .setup-box { position: relative; width: min(480px, 100%); max-height: 100%; overflow: auto; padding: 26px 24px 22px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 20px 60px rgba(0,0,0,.45); }
+  .setup-step { margin: 0 0 6px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+  .setup h2 { margin: 0 0 8px; font-size: 24px; text-transform: none; letter-spacing: 0; color: var(--fg); }
+  .setup p { margin: 0 0 10px; line-height: 1.45; }
+  .setup input { width: 100%; box-sizing: border-box; margin: 6px 0 4px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); font: inherit; font-size: 17px; }
+  .setup-acts { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
+  .setup .choice { display: block; width: 100%; margin: 10px 0 0; padding: 14px 16px; text-align: left; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); font: inherit; cursor: pointer; }
+  .setup .choice:hover, .setup .choice:focus-visible { border-color: var(--accent); }
+  .setup .choice strong { display: block; font-size: 17px; margin-bottom: 3px; }
+  .setup .choice span { font-size: 14px; color: var(--muted); }
+  .setup-join { display: flex; gap: 14px; align-items: center; margin: 6px 0 4px; }
+  .setup-join img { width: 120px; height: 120px; flex: none; background: #fff; border-radius: 10px; padding: 5px; }
+  .setup-join .addr { font: 700 15px ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--accent); word-break: break-all; }
+  .setup-skip { position: absolute; top: 14px; right: 16px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
   .join img { width: 132px; height: 132px; flex: none; background: #fff; border-radius: 12px; padding: 6px; }
   @media (max-width: 420px) { .join { flex-direction: column; align-items: stretch; } .join img { width: 200px; height: 200px; align-self: center; } }
   #urls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
@@ -291,6 +307,44 @@
         <button type="button" id="inviteShare">Share invite</button>
         <span class="done" id="inviteDone" hidden></span>
       </div>
+    </div>
+  </div>
+  <div class="setup" id="setup" hidden role="dialog" aria-modal="true" aria-labelledby="setupStep">
+    <div class="setup-box">
+      <button type="button" class="setup-skip" id="setupClose">Skip setup</button>
+      <p class="setup-step" id="setupStep">Step 1 of 4</p>
+      <section data-step="name">
+        <h2>Name your party</h2>
+        <p class="note">Guests see it when they join, instead of this laptop’s name.</p>
+        <input id="setupName" maxlength="32" autocomplete="off" placeholder="e.g. Sudhanshu’s party" aria-label="Party name">
+        <div class="setup-acts"><button type="button" class="primary" id="setupNameNext">Next</button>
+          <button type="button" class="link-btn" id="setupNameSkip">Skip this</button></div>
+      </section>
+      <section data-step="door" hidden>
+        <h2>Who can come in?</h2>
+        <button type="button" class="choice" data-mode="ask"><strong>Guests knock</strong>
+          <span>You’ll see who wants in and tap Let in. Best for most parties.</span></button>
+        <button type="button" class="choice" data-mode="open"><strong>Open to all</strong>
+          <span>Anyone on your Wi-Fi can listen straight away. Fine at home with people you know.</span></button>
+        <p class="note" style="margin-top:12px">You can change this any time under The door.</p>
+      </section>
+      <section data-step="mic" hidden>
+        <h2>Check they’re in the room</h2>
+        <p>When someone knocks, their phone plays a short tone. If this laptop’s microphone hears it, you see a ✓ by
+          their name, so you know it’s a guest in the room and not someone else on the Wi-Fi.</p>
+        <p class="note">It only listens for that tone. Nothing is recorded or sent anywhere. Your browser asks you first.</p>
+        <div class="setup-acts"><button type="button" class="primary" id="setupMicOn">Turn on the microphone</button>
+          <button type="button" class="link-btn" id="setupMicSkip">Not now</button></div>
+      </section>
+      <section data-step="ready" hidden>
+        <h2 id="setupReadyTitle">You’re ready</h2>
+        <div class="setup-join"><img id="setupQr" alt="QR code guests scan to join">
+          <div><p>Guests on the same Wi-Fi point their phone camera at this code, or open</p>
+            <div class="addr" id="setupUrl"></div></div></div>
+        <div class="setup-acts"><button type="button" class="primary" id="setupDone">Done</button>
+          <button type="button" id="setupBig">Show on the big screen</button>
+          <button type="button" id="setupShare">Share invite</button></div>
+      </section>
     </div>
   </div>
   <div class="stage" id="stage" hidden role="dialog" aria-modal="true" aria-label="Join screen">
@@ -946,6 +1000,7 @@
   var lastLobby = null;
   function renderDoor(d) {
     lastLobby = d;
+    maybeSetup(d);
     var modeButtons = $('doorMode').getElementsByTagName('button');
     for (var i = 0; i < modeButtons.length; i++) {
       modeButtons[i].setAttribute('aria-checked', modeButtons[i].getAttribute('data-mode') === d.mode ? 'true' : 'false');
@@ -996,10 +1051,8 @@
 
   // ---- tabs: Party (getting people in, and how they hear), Requests & chat, Setup (rarely touched)
   var currentTab = 'party', talkBadges = { requests: 0, chat: 0 }, chatSeen = null;
-  try { currentTab = localStorage.getItem('wl.hostTab') || 'party'; } catch (e) { /* private mode */ }
   function showTab(tab) {
     currentTab = tab;
-    try { localStorage.setItem('wl.hostTab', tab); } catch (e) { /* private mode */ }
     var panels = document.querySelectorAll('.tab-panel'), tabs = document.querySelectorAll('.tabs button');
     for (var i = 0; i < panels.length; i++) panels[i].hidden = panels[i].getAttribute('data-tab') !== tab;
     for (i = 0; i < tabs.length; i++) tabs[i].setAttribute('aria-selected', tabs[i].getAttribute('data-tab') === tab ? 'true' : 'false');
@@ -1073,7 +1126,7 @@
     var named = !!d.party;
     $('partyLine').hidden = !named || partyEditing;
     $('partyShow').textContent = d.party;
-    $('namePartyCard').hidden = !(partyEditing || (!named && !partyAsked()));
+    $('namePartyCard').hidden = !(partyEditing || (!named && !partyAsked() && d.setUp !== false)) || !$('setup').hidden;
   }
   function editParty() {
     partyEditing = true;
@@ -1097,6 +1150,72 @@
   });
   $('partyRename').addEventListener('click', editParty);
 
+  // ---------------------------------------------------------------- first-run setup
+  // A new host gets four short screens: name, who can come in, the microphone (only if guests knock), and the code.
+  // Asked once per laptop: the server remembers it (party.json), so a second browser on this laptop isn't asked again.
+  var setupState = { shown: false, step: 'name' };
+  function setupSteps() {
+    return ['name', 'door'].concat(lastLobby && lastLobby.mode === 'open' ? [] : ['mic'], ['ready']);
+  }
+  function setupGo(step) {
+    setupState.step = step;
+    var sections = $('setup').getElementsByTagName('section'), steps = setupSteps();
+    for (var i = 0; i < sections.length; i++) sections[i].hidden = sections[i].getAttribute('data-step') !== step;
+    $('setupStep').textContent = 'Step ' + (steps.indexOf(step) + 1) + ' of ' + steps.length;
+    if (step === 'name') setTimeout(function () { $('setupName').focus(); }, 30);
+    if (step === 'door') {
+      var choices = $('setup').querySelectorAll('.choice');
+      for (i = 0; i < choices.length; i++) choices[i].setAttribute('aria-pressed', lastLobby && choices[i].getAttribute('data-mode') === lastLobby.mode ? 'true' : 'false');
+      setTimeout(function () { $('setup').querySelector('.choice').focus(); }, 30);
+    }
+    if (step === 'ready') {
+      var party = lastLobby && lastLobby.party, join = shareBase() + '/';
+      $('setupReadyTitle').textContent = party ? party + ' is ready' : 'You’re ready';
+      $('setupUrl').textContent = join.replace(/^https?:\/\//, '').replace(/\/$/, '');
+      $('setupQr').src = '/api/qr.svg?text=' + encodeURIComponent(join);
+      setTimeout(function () { $('setupDone').focus(); }, 30);
+    }
+  }
+  function openSetup() {
+    setupState.shown = true;
+    $('setupName').value = (lastLobby && lastLobby.party) || '';
+    $('setup').hidden = false;
+    showTab('party');
+    setupGo('name');
+    if (lastLobby) renderParty(lastLobby);
+  }
+  function maybeSetup(d) { if (!setupState.shown && d.setUp === false) openSetup(); }
+  function finishSetup() {
+    $('setup').hidden = true;
+    try { localStorage.setItem('wl.partyAsked', '1'); } catch (e) { /* private mode */ }
+    api('POST', '/api/setup', { done: true }).then(renderDoor, fail);
+  }
+  function setupName() {
+    var name = $('setupName').value.trim();
+    if (!name || name === ((lastLobby && lastLobby.party) || '')) { setupGo('door'); return; }
+    api('POST', '/api/party', { name: name }).then(function (d) { renderDoor(d); setupGo('door'); }, fail);
+  }
+  $('setupNameNext').addEventListener('click', setupName);
+  $('setupName').addEventListener('keydown', function (e) { if (e.key === 'Enter') setupName(); });
+  $('setupNameSkip').addEventListener('click', function () { setupGo('door'); });
+  $('setup').querySelector('section[data-step=door]').addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('.choice');
+    if (!b) return;
+    var mode = b.getAttribute('data-mode');
+    api('POST', '/api/door', { mode: mode }).then(function (d) { renderDoor(d); setupGo(mode === 'ask' ? 'mic' : 'ready'); }, fail);
+  });
+  $('setupMicOn').addEventListener('click', function () {   // the browser asks for the microphone; the host answers
+    $('hear').checked = true;
+    startHearing();
+    setupGo('ready');
+  });
+  $('setupMicSkip').addEventListener('click', function () { setupGo('ready'); });
+  $('setupDone').addEventListener('click', finishSetup);
+  $('setupClose').addEventListener('click', finishSetup);
+  $('setupBig').addEventListener('click', function () { finishSetup(); openStage(); });
+  $('setupShare').addEventListener('click', function () { shareInvite(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('setup').hidden) finishSetup(); });
+
   var cmdActs = [], cmdSel = 0;
   function cmdActions() {
     var acts = [], L = lastLobby || { waiting: [], guests: [], mode: 'ask' };
@@ -1116,6 +1235,7 @@
     add('At the door', '🔢', 'Show the join code for a laptop', go('party', 'joinCodeBox'));
     add('At the door', '📺', 'Show the join screen on the big screen', openStage, 'for a TV or projector');
     add('At the door', '📨', 'Share the invite', shareInvite, 'group chat, message, email');
+    add('Setup', '🧭', 'Run the first-time setup again', openSetup, 'name, door, microphone, code');
     add('At the door', '🏷️', L.party ? 'Rename the party' : 'Name the party', editParty, L.party || 'guests see it at the door');
     if (watch && watch.on) {
       add('Movie', watch.playing ? '⏸️' : '▶️', (watch.playing ? 'Pause ' : 'Play ') + watch.title + ' for everyone', function () { $('watchPlay').click(); });

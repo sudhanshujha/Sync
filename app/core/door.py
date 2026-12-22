@@ -141,31 +141,43 @@ class Door(Service):
         self._wrong_all = 0
         self._hearing_until = 0     # the control page is listening for knock tones until then
         self.path = path
-        self.party = self._load_party()
+        self.party, self.set_up = self._load_party()
 
-    # ---- the party's name
+    # ---- the party's name, and whether this laptop's host has been through first-run setup
     def _load_party(self):
-        if not self.path or not os.path.exists(self.path):
-            return ""
+        if not self.path:
+            return "", True          # test mode: no first-run setup unless asked for
+        if not os.path.exists(self.path):
+            return "", False
         try:
             with open(self.path, encoding="utf-8") as f:
-                return clean_party(json.load(f).get("name"))
+                data = json.load(f)
+            name = clean_party(data.get("name"))
+            return name, bool(data.get("setUp", bool(name)))   # a party named before setup existed counts as set up
         except (OSError, ValueError, AttributeError) as e:
             log.warning("Couldn't read the party name (%s)", e)
-            return ""
+            return "", False
+
+    def _save_party(self):
+        if not self.path:
+            return
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            tmp = self.path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"name": self.party, "setUp": self.set_up}, f)
+            os.replace(tmp, self.path)
+        except OSError as e:
+            log.error("Couldn't save the party name: %s", e)
 
     def set_party(self, name):
         self.party = clean_party(name)
-        if self.path:
-            try:
-                os.makedirs(os.path.dirname(self.path), exist_ok=True)
-                tmp = self.path + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as f:
-                    json.dump({"name": self.party}, f)
-                os.replace(tmp, self.path)
-            except OSError as e:
-                log.error("Couldn't save the party name: %s", e)
+        self._save_party()
         return self.party
+
+    def finish_setup(self, done=True):
+        self.set_up = bool(done)
+        self._save_party()
 
     # ---- admission, used by the gateway
     def visitor_for(self, request):
@@ -380,7 +392,7 @@ class Door(Service):
             if v is not None:
                 listening[v.id] = listening.get(v.id, 0) + 1
         code, left = self.join_code()
-        return {"mode": self.mode, "party": self.party, "joinCode": code, "joinCodeLeft": left, "hearing": self.hearing(),
+        return {"mode": self.mode, "party": self.party, "setUp": self.set_up, "joinCode": code, "joinCodeLeft": left, "hearing": self.hearing(),
                 "waiting": [v.public() for v in visitors if v.status == "waiting"],
                 "guests": [{**v.public(), "connected": listening.get(v.id, 0)}
                            for v in visitors if v.status == "admitted"],
@@ -405,7 +417,8 @@ class Door(Service):
                 ("POST", "/api/presence", self.api_presence),
                 ("POST", "/api/presence/listening", self.api_hearing),
                 ("GET", "/api/people", self.api_people),
-                ("POST", "/api/party", self.api_party)]
+                ("POST", "/api/party", self.api_party),
+                ("POST", "/api/setup", self.api_setup)]
 
     # guest side
     async def api_door(self, request):
@@ -489,6 +502,11 @@ class Door(Service):
     @local_only
     async def api_party(self, request):
         self.set_party((await read_json(request)).get("name"))
+        return web.json_response(self.lobby())
+
+    @local_only
+    async def api_setup(self, request):
+        self.finish_setup((await read_json(request)).get("done", True) is not False)
         return web.json_response(self.lobby())
 
     @local_only
