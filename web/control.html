@@ -55,13 +55,46 @@
   .live-who .more { font-weight: 600; }
   .live-knock { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border-radius: 999px; background: var(--warn-bg); color: var(--warn-fg); font-size: 14px; font-weight: 600; }
   .live-knock[hidden] { display: none; }
-  .tabs { display: flex; gap: 6px; margin: 14px 0 0; padding: 4px; border-radius: 14px; background: var(--surface-2); }
-  .tabs button { flex: 1; padding: 10px 8px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: inherit; font-weight: 700; cursor: pointer; }
-  .tabs button[aria-selected=true] { background: var(--card); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.3); }
-  .tabs .badge { display: inline-block; min-width: 18px; margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: var(--accent-fg); font-size: 12px; }
-  .tabs .badge[hidden] { display: none; }
-  .tab-panel[hidden] { display: none; }
-  .tab-panel > h2:first-child { margin-top: 22px; }
+  /* home: the now card (the live bar), then big tiles for what hosts do, then the people. Everything else is in Settings. */
+  .live { padding: 16px 18px; }
+  .live #liveTitle { font-size: 18px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 4px 0 0; }
+  .tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-height: 108px;
+          padding: 16px 18px; border-radius: 16px; border: 1px solid var(--line); background: var(--card); text-align: left;
+          box-shadow: 0 16px 32px -24px rgba(0,0,0,.6); }
+  .tile:hover:not(:disabled) { filter: none; border-color: rgba(var(--accent-rgb), .5); }
+  .tile .t-ic { font-size: 28px; line-height: 1.1; margin-bottom: 4px; }
+  .tile strong { font-size: 17px; }
+  .tile .t-sub { font-size: 13px; font-weight: 400; color: var(--muted); overflow-wrap: anywhere; }
+  .tile .badge { position: absolute; top: 12px; right: 12px; min-width: 22px; padding: 2px 8px; border-radius: 999px;
+                 background: var(--accent); color: var(--accent-fg); font-size: 13px; font-weight: 800; text-align: center; }
+  .view[hidden] { display: none; }
+  .view-head { display: flex; align-items: center; gap: 12px; margin: 22px 0 14px; }
+  .view-head h2 { margin: 0; font-size: 22px; letter-spacing: -0.01em; text-transform: none; color: var(--fg); }
+  .view-head .back { padding: 7px 14px; }
+  h3 { margin: 26px 0 10px; font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .view-head + h3 { margin-top: 0; }
+  #view-home .name-party { margin: 4px 0 14px; }
+  /* icon-first: a big icon and a word or two; the explaining sentence waits behind ⓘ */
+  .tile { min-height: 112px; justify-content: flex-end; }
+  .tile .t-ic { font-size: 34px; margin-bottom: auto; }
+  .tile strong { font-size: 16px; }
+  .t-chip { display: inline-block; margin-top: 2px; padding: 2px 9px; border-radius: 999px; background: rgba(var(--accent-rgb), .14);
+            color: var(--accent); font-size: 12px; font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .t-chip:empty { display: none; }
+  .stats { display: inline-flex; flex-wrap: wrap; gap: 6px; vertical-align: middle; margin-left: 6px; }
+  #hearNote:empty { display: none; }
+  .live-text .stat, .stat { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; background: var(--surface-2);
+          color: var(--fg); font-size: 13px; font-weight: 600; position: relative; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .info { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; margin-left: 6px; border-radius: 50%;
+          border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 13px; line-height: 1; vertical-align: middle; }
+  .info[aria-expanded=true] { color: var(--accent); border-color: var(--accent); }
+  .info-text { margin: 8px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); font-size: 13px; color: var(--muted); }
+  .row-title { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+  .row-title .ic { font-size: 20px; width: 26px; text-align: center; }
+  .switch .row-title + .note { margin-left: 34px; }
+  .one-line { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
   .name-party { margin-bottom: 14px; border: 1px solid rgba(var(--accent-rgb), .45); }
   .name-party .row-inline { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
   .name-party input { flex: 1; min-width: 180px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); font: inherit; font-size: 16px; }
@@ -284,37 +317,259 @@
     </div>
   </div>
 
-  <nav class="tabs" role="tablist" aria-label="Control page sections">
-    <button type="button" role="tab" data-tab="party">Party <span class="badge" id="badge-party" hidden></span></button>
-    <button type="button" role="tab" data-tab="talk">Requests &amp; chat <span class="badge" id="badge-talk" hidden></span></button>
-    <button type="button" role="tab" data-tab="setup">Setup</button>
-  </nav>
-
-  <section class="tab-panel" id="tab-party" data-tab="party" role="tabpanel" aria-label="Party">
+  <section class="view" id="view-home" data-view="home" aria-label="Party">
   <div class="card name-party" id="namePartyCard" hidden>
     <strong>Name your party</strong>
-    <p class="note">Guests see it when they knock and on the invite, instead of this laptop’s name.</p>
+    <p class="note">Guests see it instead of this laptop’s name.</p>
     <div class="row-inline">
       <input id="partyName" maxlength="32" autocomplete="off" placeholder="e.g. Sudhanshu’s party" aria-label="Party name">
       <button type="button" class="primary" id="partySave">Save</button>
       <button type="button" id="partyLater">Not now</button>
     </div>
   </div>
-  <h2>Guests join here</h2>
+  <div class="tiles">
+    <button type="button" class="tile" data-open="invite" aria-label="Invite guests"><span class="t-ic" aria-hidden="true">📨</span>
+      <strong>Invite</strong><span class="t-chip" id="tileInviteSub"></span></button>
+    <button type="button" class="tile" data-open="watch" aria-label="Watch together"><span class="t-ic" aria-hidden="true">🎬</span>
+      <strong>Watch</strong><span class="t-chip" id="tileWatchSub"></span></button>
+    <button type="button" class="tile" data-open="requests" aria-label="Song requests"><span class="t-ic" aria-hidden="true">🎵</span>
+      <strong>Requests</strong><span class="t-chip" id="tileRequestsSub"></span>
+      <span class="badge" id="badge-requests" hidden></span></button>
+    <button type="button" class="tile" data-open="chat" aria-label="Chat"><span class="t-ic" aria-hidden="true">💬</span>
+      <strong>Chat</strong><span class="t-chip" id="tileChatSub"></span>
+      <span class="badge" id="badge-chat" hidden></span></button>
+    <button type="button" class="tile" data-open="sync" aria-label="Sync the room"><span class="t-ic" aria-hidden="true">🎯</span>
+      <strong>Sync</strong></button>
+    <button type="button" class="tile" data-open="settings" aria-label="Settings"><span class="t-ic" aria-hidden="true">⚙️</span>
+      <strong>Settings</strong></button>
+  </div>
+
+  <h2>👥 People</h2>
+  <div class="card" id="peopleCard">
+    <div class="door-sub"><span id="waitingTitle">Waiting</span><button type="button" id="admitHeard" hidden></button></div>
+    <p class="note" id="lobbyHint" hidden style="margin:0 0 8px">🎤 Turn on Listen for knocks in Settings to see who’s in the room.</p>
+    <ul class="people" id="lobby"></ul>
+    <div class="door-sub"><span id="guestsTitle">In the party</span></div>
+    <ul class="people" id="guests"></ul>
+  </div>
+  </section>
+
+  <section class="view" id="view-invite" data-view="invite" hidden aria-label="Invite">
+  <div class="view-head"><button type="button" class="back" data-back>← Back</button><h2>Invite</h2></div>
   <p class="party-line" id="partyLine" hidden>Guests see <strong id="partyShow"></strong> <button type="button" id="partyRename">Rename</button></p>
   <div class="card join">
     <img id="joinQr" alt="QR code guests scan to listen">
     <div>
-      <p class="join-lead"><strong>Phones:</strong> point the camera at this code.</p>
-      <p class="note" style="margin:4px 0 0">They need to be on the same Wi-Fi as this laptop. Or open:</p>
+      <p class="join-lead">📷 <strong>Scan to join</strong><button type="button" class="info" aria-label="How guests join" aria-expanded="false" aria-controls="infoJoin">ⓘ</button></p>
+      <p class="info-text" id="infoJoin" hidden>Phones on the same Wi-Fi as this laptop point the camera at the code. Or they open one of these addresses in a browser.</p>
       <div id="urls"></div>
       <div class="join-acts">
-        <button type="button" id="stageOpen">Show on the big screen</button>
-        <button type="button" id="inviteShare">Share invite</button>
+        <button type="button" id="stageOpen" aria-label="Show on the big screen">📺 Big screen</button>
+        <button type="button" id="inviteShare" aria-label="Share invite">📨 Share</button>
         <span class="done" id="inviteDone" hidden></span>
       </div>
     </div>
   </div>
+  <div class="join-code" id="joinCodeBox" hidden>
+    <p class="note" style="margin:0 0 6px">💻 <strong id="joinShort"></strong><button type="button" class="info" aria-label="About the laptop code" aria-expanded="false" aria-controls="infoCode">ⓘ</button></p>
+    <p class="info-text" id="infoCode" hidden>A laptop that can’t scan opens this address and types the code at the door. It lets them straight in, no knocking. The code changes every few minutes.</p>
+    <div class="row2">
+      <span class="digits" id="joinDigits" aria-label="Join code"></span>
+      <span class="left"><span id="joinLeft"></span> · <button type="button" id="joinNew" aria-label="New code">🔄 New</button></span>
+    </div>
+  </div>
+  </section>
+
+  <section class="view" id="view-watch" data-view="watch" hidden aria-label="Watch together">
+  <div class="view-head"><button type="button" class="back" data-back>← Back</button><h2>Watch together</h2></div>
+  <div class="card" id="watchCard">
+    <p class="one-line">🖥️ TV or projector: <strong id="watchUrl">/watch</strong><button type="button" class="info" aria-label="About watching together" aria-expanded="false" aria-controls="infoWatch">ⓘ</button></p>
+    <p class="info-text" id="infoWatch" hidden>Plays on every phone and screen in the party at the same moment. Guests tap Watch on their page; a projector or TV opens the address shown.</p>
+    <div id="watchChoose">
+      <div class="seg watch-from" role="tablist" aria-label="Where it's from">
+        <button type="button" role="tab" data-from="youtube" aria-checked="true">▶️ YouTube</button>
+        <button type="button" role="tab" data-from="drive" aria-checked="false">💾 Drive</button>
+        <button type="button" role="tab" data-from="app" aria-checked="false" aria-label="Netflix and other apps">🍿 Netflix…</button>
+      </div>
+      <div class="watch-pane" data-from="youtube">
+        <div class="row-btns">
+          <input id="watchYt" type="url" inputmode="url" placeholder="Paste a YouTube link" aria-label="YouTube link">
+          <button type="button" class="primary" id="watchYtStart">Start</button>
+        </div>
+        <p class="note">🌐 Needs internet<button type="button" class="info" aria-label="About YouTube" aria-expanded="false" aria-controls="infoYt">ⓘ</button></p>
+        <p class="info-text" id="infoYt" hidden>Every screen plays it from YouTube, in step. They need the internet as well as the Wi-Fi.</p>
+      </div>
+      <div class="watch-pane" data-from="drive" hidden>
+        <div id="watchPickRow" class="row-btns">
+          <select id="watchPick" aria-label="Video to play"></select>
+          <button type="button" class="primary" id="watchStart">Start</button>
+        </div>
+        <p class="note" id="watchEmpty" hidden>No videos yet. Put a movie (.mp4 works everywhere) in the shared folder, then
+          <button type="button" class="link-btn" id="watchRefresh">look again</button>.
+          <button type="button" class="link-btn" id="watchFolder">Open shared folder</button></p>
+      </div>
+      <div class="watch-pane" data-from="app" hidden>
+        <div class="row-btns">
+          <select id="watchApp" aria-label="Which app">
+            <option>Netflix</option><option>Prime Video</option><option>Disney+ Hotstar</option>
+            <option>JioCinema</option><option>Apple TV+</option><option>Another app</option>
+          </select>
+          <input id="watchAppTitle" maxlength="100" placeholder="What you're watching, e.g. Stranger Things S4 E1" aria-label="What you're watching">
+          <input id="watchAppAt" class="at" inputmode="numeric" maxlength="8" placeholder="From 0:00" aria-label="Start from, like 42:10">
+          <button type="button" class="primary" id="watchAppStart">Start</button>
+        </div>
+        <p class="note">⏱️ Shared countdown, each in their own app<button type="button" class="info" aria-label="About Netflix and other apps" aria-expanded="false" aria-controls="infoApps">ⓘ</button></p>
+        <p class="info-text" id="infoApps" hidden>These apps don’t let any web page play or steer them, so each person plays it in their own app, on their own account. Everyone gets the same countdown to press play together, the same clock to check against, and a note when you pause.</p>
+      </div>
+    </div>
+    <div id="watchOn" hidden>
+      <p class="watch-now"><span aria-hidden="true">🎬</span> <strong id="watchTitle"></strong><br><span class="note" id="watchStatus"></span></p>
+      <div class="row-btns">
+        <button type="button" class="primary" id="watchPlay">Play for everyone</button>
+        <button type="button" id="watchBack" aria-label="Back 10 seconds">⏪ 10 s</button>
+        <a class="btn-link" href="/watch" target="_blank" rel="noopener" aria-label="Open the player here">🖥️ Open here</a>
+        <button type="button" id="watchStop" aria-label="Stop">⏹ Stop</button>
+      </div>
+    </div>
+  </div>
+  </section>
+
+  <section class="view" id="view-requests" data-view="requests" hidden aria-label="Song requests">
+  <div class="view-head"><button type="button" class="back" data-back>← Back</button><h2>Song requests</h2></div>
+  <div class="card">
+    <p class="one-line">🔝 Most wanted first<button type="button" class="info" aria-label="How song requests work" aria-expanded="false" aria-controls="infoReq">ⓘ</button></p>
+    <p class="info-text" id="infoReq" hidden>Guests ask for songs from their phones and vote; most wanted is on top. Tap Find to look it up, start it on this device, then tap Play now so guests see it.</p>
+    <ul class="people" id="requestList"></ul>
+  </div>
+  </section>
+
+  <section class="view" id="view-chat" data-view="chat" hidden aria-label="Chat">
+  <div class="view-head"><button type="button" class="back" data-back>← Back</button><h2>Chat</h2></div>
+  <div class="card">
+    <p class="one-line">🔒 Stays on this laptop, gone when Wavelength stops<button type="button" class="info" aria-label="About the chat" aria-expanded="false" aria-controls="infoChat">ⓘ</button></p>
+    <p class="info-text" id="infoChat" hidden>Everyone in the party can chat from the listening page. Messages stay on this laptop, in memory only, and are gone when you stop Wavelength.</p>
+    <ul class="chat-log" id="chatLog"></ul>
+    <form class="chat-form" id="chatForm">
+      <input id="chatText" maxlength="300" autocomplete="off" placeholder="Say something to everyone" aria-label="Message to the party">
+      <button type="submit" class="primary">Send</button>
+      <button type="button" class="danger" id="chatClear" aria-label="Clear the chat">🧹</button>
+    </form>
+  </div>
+  </section>
+
+  <section class="view" id="view-sync" data-view="sync" hidden aria-label="Sync the room">
+  <div class="view-head"><button type="button" class="back" data-back>← Back</button><h2>Sync the room</h2></div>
+  <div class="card">
+    <p class="one-line">🤫 Keep the room quiet for a few seconds<button type="button" class="info mic-why" aria-label="What does it hear?">ⓘ</button></p>
+    <button type="button" class="primary" id="syncBtn">🎯 Sync the room</button>
+    <p class="note" id="syncResult" aria-live="polite"></p>
+    <ul class="people" id="syncList" hidden></ul>
+  </div>
+  </section>
+
+  <section class="view" id="view-settings" data-view="settings" hidden aria-label="Settings">
+  <div class="view-head"><button type="button" class="back" data-back>← Back</button><h2>Settings</h2></div>
+  <h3>🚪 The door</h3>
+  <div class="card" id="doorCard">
+    <div class="seg" id="doorMode" role="radiogroup" aria-label="Who can listen">
+      <button type="button" role="radio" data-mode="open" aria-label="Open to all">🔓 Open</button>
+      <button type="button" role="radio" data-mode="ask" aria-label="Guests knock">🔔 Knock</button>
+      <button type="button" role="radio" data-mode="locked" aria-label="Locked">🔒 Locked</button>
+    </div>
+    <p class="note" id="doorNote"></p>
+
+    <label class="switch" id="hearRow">
+      <span><span class="row-title"><span class="ic" aria-hidden="true">🎤</span>Listen for knocks<button type="button" class="info mic-why" aria-label="What does it hear?">ⓘ</button></span>
+        <span class="note" id="hearNote"></span></span>
+      <input type="checkbox" id="hear">
+    </label>
+    <div class="meter" id="hearMeter" hidden><span></span></div>
+    <p class="note" id="hearTestRow" hidden><button type="button" id="hearTest">Test microphone</button>
+      <span id="hearTestResult"></span></p>
+  </div>
+
+  <h3>🔈 Speakers</h3>
+  <div class="card">
+    <ul class="speakers" id="speakers"></ul>
+  </div>
+
+  <h3>📱 Your devices<button type="button" class="info" aria-label="About your devices" aria-expanded="false" aria-controls="infoDevices">ⓘ</button></h3>
+  <div class="card">
+    <p class="info-text" style="margin:0 0 12px" id="infoDevices" hidden>Pair your own phone and laptops once. Paired devices skip the door and can send and browse photos, videos and files in the shared folder on this laptop. Party guests never can.</p>
+    <div class="pair-box" id="pairBox" aria-live="polite">
+      <img id="pairQr" alt="QR code to pair a device">
+      <div class="pair-steps">
+        <div class="pair-code" id="pairCode"></div>
+        <ol>
+          <li>On the phone, scan this code with the camera.</li>
+          <li>Or open <strong id="pairUrl"></strong> and type the number.</li>
+          <li>Give the phone a name and tap <strong>Pair</strong>.</li>
+        </ol>
+        <p class="note" id="pairTimer"></p>
+        <button type="button" id="pairCancel">Cancel</button>
+      </div>
+    </div>
+    <ul class="people" id="devices"></ul>
+    <div class="row-btns">
+      <button type="button" class="primary" id="pairBtn">＋ Pair a device</button>
+      <button type="button" id="openFolder" aria-label="Open shared folder">📁 Folder</button>
+      <a class="btn-link" href="/files" target="_blank" rel="noopener" aria-label="Home drive page">🗂️ Drive</a>
+    </div>
+    <p class="note" id="folderNote"></p>
+  </div>
+
+  <h3>📲 Phone remote</h3>
+  <div class="card" id="remoteCard">
+    <label class="switch">
+      <span class="row-title"><span class="ic" aria-hidden="true">🎮</span>Phone as mouse &amp; keyboard<button type="button" class="info" aria-label="About the phone remote" aria-expanded="false" aria-controls="infoRemote">ⓘ</button></span>
+      <input type="checkbox" id="remoteOn" aria-label="Use my phone as this laptop's mouse, keyboard and remote">
+    </label>
+    <p class="info-text" id="infoRemote" hidden>Touchpad, typing and voice typing, play/pause and volume, from your own paired phone. Party guests never can. It turns off again when Wavelength stops.</p>
+    <p class="note" id="remoteNote" aria-live="polite"></p>
+    <div class="pair-box on" id="remoteBox" hidden>
+      <img id="remoteQr" alt="QR code to open the phone remote">
+      <div class="pair-steps">
+        <ol>
+          <li>On your paired phone, scan this, or open <strong id="remoteUrl"></strong>.</li>
+          <li>Tip: on iPhone tap Share → <strong>Add to Home Screen</strong> to keep it one tap away.</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <h3>💻 This laptop</h3>
+  <div class="card">
+    <label class="switch">
+      <span class="row-title"><span class="ic" aria-hidden="true">🔇</span>Silence this laptop<button type="button" class="info" aria-label="About silencing this laptop" aria-expanded="false" aria-controls="silenceNote">ⓘ</button></span>
+      <input type="checkbox" id="silence" aria-label="Silence this laptop's speakers">
+    </label>
+    <p class="info-text" id="silenceNote" hidden>Listeners keep hearing app channels.</p>
+    <p class="warn" id="warnEverything" hidden>"Everything" channels go silent while the laptop is muted. Use app channels instead.</p>
+  </div>
+
+  <h3>📻 Channels</h3>
+  <div class="card">
+    <p class="warn" id="appNote" hidden style="margin:0 0 12px"></p>
+    <ul id="channels"></ul>
+  </div>
+
+  <h3>➕ Add a channel<button type="button" class="info" aria-label="About adding a channel" aria-expanded="false" aria-controls="infoAdd">ⓘ</button></h3>
+  <div class="card">
+    <form id="addForm">
+      <label class="field">Sound from<select id="newSource"></select></label>
+      <label class="field">Channel name<input type="text" id="newName" maxlength="40" placeholder="e.g. Kitchen"></label>
+      <button type="submit" class="primary" id="addBtn">Add</button>
+    </form>
+    <p class="info-text" id="infoAdd" hidden>Apps show up here while they play sound. If yours is missing, start playing something in it.</p>
+  </div>
+
+  <h3>🧩 This device</h3>
+  <div class="card">
+    <dl class="specs" id="specs"><dt>Loading…</dt><dd></dd></dl>
+    <ul id="adapters" aria-label="What this device can share"></ul>
+  </div>
+  </section>
+
   <div class="setup" id="setup" hidden role="dialog" aria-modal="true" aria-labelledby="setupStep">
     <div class="setup-box">
       <button type="button" class="setup-skip" id="setupClose">Skip setup</button>
@@ -332,7 +587,7 @@
           <span>You’ll see who wants in and tap Let in. Best for most parties.</span></button>
         <button type="button" class="choice" data-mode="open"><strong>Open to all</strong>
           <span>Anyone on your Wi-Fi can listen straight away. Fine at home with people you know.</span></button>
-        <p class="note" style="margin-top:12px">You can change this any time under The door.</p>
+        <p class="note" style="margin-top:12px">You can change this any time in Settings.</p>
       </section>
       <section data-step="mic" hidden>
         <h2>Check they’re in the room</h2>
@@ -379,212 +634,6 @@
     <div class="stage-url" id="stageUrl"></div>
     <p class="stage-code" id="stageCode" hidden>On a laptop? Type <strong id="stageDigits"></strong> at the door</p>
   </div>
-  <div class="join-code" id="joinCodeBox" hidden>
-    <p class="note" style="margin:0 0 6px"><strong>On a laptop?</strong> Open <strong id="joinShort"></strong> and type
-      this code at the door. It lets them straight in, no knocking.</p>
-    <div class="row2">
-      <span class="digits" id="joinDigits" aria-label="Join code"></span>
-      <span class="left"><span id="joinLeft"></span> · <button type="button" id="joinNew">New code</button></span>
-    </div>
-  </div>
-
-  <h2>The door</h2>
-  <div class="card">
-    <div class="seg" id="doorMode" role="radiogroup" aria-label="Who can listen">
-      <button type="button" role="radio" data-mode="open">Open to all</button>
-      <button type="button" role="radio" data-mode="ask">Guests knock</button>
-      <button type="button" role="radio" data-mode="locked">Locked</button>
-    </div>
-    <p class="note" id="doorNote"></p>
-
-    <label class="switch" id="hearRow">
-      <span><strong>Listen for knocks</strong><br>
-        <span class="note"><span id="hearNote">Puts a ✓ by guests whose phones this laptop hears, so you know they’re in the room.</span>
-          <button type="button" class="link-btn mic-why">What does it hear?</button></span></span>
-      <input type="checkbox" id="hear">
-    </label>
-    <div class="meter" id="hearMeter" hidden><span></span></div>
-    <p class="note" id="hearTestRow" hidden><button type="button" id="hearTest">Test microphone</button>
-      <span id="hearTestResult"></span></p>
-
-    <div class="door-sub"><span id="waitingTitle">Waiting</span><button type="button" id="admitHeard" hidden></button></div>
-    <p class="note" id="lobbyHint" hidden style="margin:0 0 8px">Turn on <strong>Listen for knocks</strong> to check guests are in the room, or just tap <strong>Let in</strong>.</p>
-    <ul class="people" id="lobby"></ul>
-    <div class="door-sub"><span id="guestsTitle">In the party</span></div>
-    <ul class="people" id="guests"></ul>
-  </div>
-
-  <h2>Speakers</h2>
-  <div class="card">
-    <p class="note" style="margin:0 0 4px">Every device that's listening. Set each one's volume from here, or mute it.</p>
-    <ul class="speakers" id="speakers"></ul>
-  </div>
-
-  <h2>Watch together</h2>
-  <div class="card" id="watchCard">
-    <p class="note" style="margin:0 0 12px">Play something on every phone and screen in the party, all at the same moment.
-      Guests tap <strong>Watch</strong> on their page; a projector or TV opens <strong id="watchUrl">/watch</strong>.</p>
-    <div id="watchChoose">
-      <div class="seg watch-from" role="tablist" aria-label="Where it's from">
-        <button type="button" role="tab" data-from="youtube" aria-checked="true">YouTube</button>
-        <button type="button" role="tab" data-from="drive" aria-checked="false">Home drive</button>
-        <button type="button" role="tab" data-from="app" aria-checked="false">Netflix &amp; other apps</button>
-      </div>
-      <div class="watch-pane" data-from="youtube">
-        <div class="row-btns">
-          <input id="watchYt" type="url" inputmode="url" placeholder="Paste a YouTube link" aria-label="YouTube link">
-          <button type="button" class="primary" id="watchYtStart">Start</button>
-        </div>
-        <p class="note">Every screen plays it from YouTube, in step. They need the internet as well as the Wi-Fi.</p>
-      </div>
-      <div class="watch-pane" data-from="drive" hidden>
-        <div id="watchPickRow" class="row-btns">
-          <select id="watchPick" aria-label="Video to play"></select>
-          <button type="button" class="primary" id="watchStart">Start</button>
-        </div>
-        <p class="note" id="watchEmpty" hidden>No videos yet. Put a movie (.mp4 works everywhere) in the shared folder, then
-          <button type="button" class="link-btn" id="watchRefresh">look again</button>.
-          <button type="button" class="link-btn" id="watchFolder">Open shared folder</button></p>
-      </div>
-      <div class="watch-pane" data-from="app" hidden>
-        <div class="row-btns">
-          <select id="watchApp" aria-label="Which app">
-            <option>Netflix</option><option>Prime Video</option><option>Disney+ Hotstar</option>
-            <option>JioCinema</option><option>Apple TV+</option><option>Another app</option>
-          </select>
-          <input id="watchAppTitle" maxlength="100" placeholder="What you're watching, e.g. Stranger Things S4 E1" aria-label="What you're watching">
-          <input id="watchAppAt" class="at" inputmode="numeric" maxlength="8" placeholder="From 0:00" aria-label="Start from, like 42:10">
-          <button type="button" class="primary" id="watchAppStart">Start</button>
-        </div>
-        <p class="note">These apps don't let any web page play or steer them, so each person plays it in their own app,
-          on their own account. Wavelength gives everyone the same countdown to press play together, the same
-          clock to check against, and tells everyone when you pause.</p>
-      </div>
-    </div>
-    <div id="watchOn" hidden>
-      <p class="watch-now"><span aria-hidden="true">🎬</span> <strong id="watchTitle"></strong><br><span class="note" id="watchStatus"></span></p>
-      <div class="row-btns">
-        <button type="button" class="primary" id="watchPlay">Play for everyone</button>
-        <button type="button" id="watchBack">Back 10 s</button>
-        <a class="btn-link" href="/watch" target="_blank" rel="noopener">Open the player here</a>
-        <button type="button" id="watchStop">Stop</button>
-      </div>
-    </div>
-  </div>
-
-  <h2>Sync the room</h2>
-  <div class="card">
-    <p class="note" style="margin:0 0 12px">Every listening device plays a short tick in turn, and this laptop lines
-      them up by ear so they sound like one speaker. Keep the room fairly quiet for a few seconds.
-      <button type="button" class="link-btn mic-why">What does it hear?</button></p>
-    <button type="button" class="primary" id="syncBtn">Sync the room</button>
-    <p class="note" id="syncResult" aria-live="polite"></p>
-    <ul class="people" id="syncList" hidden></ul>
-  </div>
-
-  </section>
-
-  <section class="tab-panel" id="tab-talk" data-tab="talk" role="tabpanel" aria-label="Requests and chat">
-  <h2>Song requests</h2>
-  <div class="card">
-    <p class="note" style="margin:0 0 6px">Guests ask for songs from their phones and vote. Most wanted is on top.
-      Tap <strong>Find</strong> to look it up, start it on this device, then tap <strong>Play now</strong> so guests see it.</p>
-    <ul class="people" id="requestList"></ul>
-  </div>
-
-  <h2>Party chat</h2>
-  <div class="card">
-    <p class="note" style="margin:0 0 8px">Everyone in the party can chat from the listening page. Messages stay on this
-      device, in memory only, and are gone when you stop Wavelength.</p>
-    <ul class="chat-log" id="chatLog"></ul>
-    <form class="chat-form" id="chatForm">
-      <input id="chatText" maxlength="300" autocomplete="off" placeholder="Say something to everyone" aria-label="Message to the party">
-      <button type="submit" class="primary">Send</button>
-      <button type="button" class="danger" id="chatClear">Clear</button>
-    </form>
-  </div>
-
-  </section>
-
-  <section class="tab-panel" id="tab-setup" data-tab="setup" role="tabpanel" aria-label="Setup">
-  <h2>Your devices</h2>
-  <div class="card">
-    <p class="note" style="margin:0 0 12px">Pair your own phone and laptops once. Paired devices skip the door and can send
-      and browse photos, videos and files in the shared folder on this laptop. Party guests never can.</p>
-    <div class="pair-box" id="pairBox" aria-live="polite">
-      <img id="pairQr" alt="QR code to pair a device">
-      <div class="pair-steps">
-        <div class="pair-code" id="pairCode"></div>
-        <ol>
-          <li>On the phone, scan this code with the camera.</li>
-          <li>Or open <strong id="pairUrl"></strong> and type the number.</li>
-          <li>Give the phone a name and tap <strong>Pair</strong>.</li>
-        </ol>
-        <p class="note" id="pairTimer"></p>
-        <button type="button" id="pairCancel">Cancel</button>
-      </div>
-    </div>
-    <ul class="people" id="devices"></ul>
-    <div class="row-btns">
-      <button type="button" class="primary" id="pairBtn">Pair a device</button>
-      <button type="button" id="openFolder">Open shared folder</button>
-      <a class="btn-link" href="/files" target="_blank" rel="noopener">Home drive page</a>
-    </div>
-    <p class="note" id="folderNote"></p>
-  </div>
-
-  <h2>Phone remote</h2>
-  <div class="card" id="remoteCard">
-    <label class="switch">
-      <span><strong>Use my phone as this laptop's mouse, keyboard and remote</strong><br>
-        <span class="note">Touchpad, typing and voice typing, play/pause and volume, from your own paired phone. Party
-          guests never can. It turns off again when Wavelength stops.</span></span>
-      <input type="checkbox" id="remoteOn">
-    </label>
-    <p class="note" id="remoteNote" aria-live="polite"></p>
-    <div class="pair-box on" id="remoteBox" hidden>
-      <img id="remoteQr" alt="QR code to open the phone remote">
-      <div class="pair-steps">
-        <ol>
-          <li>On your paired phone, scan this, or open <strong id="remoteUrl"></strong>.</li>
-          <li>Tip: on iPhone tap Share → <strong>Add to Home Screen</strong> to keep it one tap away.</li>
-        </ol>
-      </div>
-    </div>
-  </div>
-
-  <h2>This laptop</h2>
-  <div class="card">
-    <label class="switch">
-      <span><strong>Silence this laptop's speakers</strong><br>
-        <span class="note" id="silenceNote">Listeners keep hearing app channels.</span></span>
-      <input type="checkbox" id="silence">
-    </label>
-    <p class="warn" id="warnEverything" hidden>"Everything" channels go silent while the laptop is muted. Use app channels instead.</p>
-  </div>
-
-  <h2>Channels</h2>
-  <div class="card">
-    <p class="warn" id="appNote" hidden style="margin:0 0 12px"></p>
-    <ul id="channels"></ul>
-  </div>
-
-  <h2>Add a channel</h2>
-  <div class="card">
-    <form id="addForm">
-      <label class="field">Sound from<select id="newSource"></select></label>
-      <label class="field">Channel name<input type="text" id="newName" maxlength="40" placeholder="e.g. Kitchen"></label>
-      <button type="submit" class="primary" id="addBtn">Add</button>
-    </form>
-    <p class="note">Apps show up here while they play sound. If yours is missing, start playing something in it.</p>
-  </div>
-
-  <h2>This device</h2>
-  <div class="card">
-    <dl class="specs" id="specs"><dt>Loading…</dt><dd></dd></dl>
-    <ul id="adapters" aria-label="What this device can share"></ul>
-  </div>
-  </section>
 
 </main>
 
@@ -851,7 +900,7 @@
     if (!log || !d) return;
     var others = d.messages.filter(function (m) { return !m.host; });
     var newest = others.length ? others[others.length - 1].seq : 0;
-    if (currentTab === 'talk') chatSeen = newest;
+    if (currentView === 'chat') chatSeen = newest;
     else if (chatSeen === null) chatSeen = newest;          // what was there before this page opened counts as seen
     talkBadges.chat = others.filter(function (m) { return m.seq > chatSeen; }).length;
     showTalkBadge();
@@ -991,9 +1040,9 @@
 
   // ---------------------------------------------------------------- the door: lobby and presence check
   var DOOR_NOTES = {
-    open: 'Anyone on your Wi-Fi can listen without knocking.',
-    ask: 'Guests knock from the listening page. You let them in here.',
-    locked: 'No new guests can knock. People already in stay in.'
+    open: 'Anyone on your Wi-Fi can listen.',
+    ask: 'Knockers show up on home. Tap Let in.',
+    locked: 'Nobody new. People in stay in.'
   };
   var lobbySeen = {}, baseTitle = document.title;
 
@@ -1074,22 +1123,56 @@
     $('guestsTitle').textContent = 'In the party' + (d.guests.length ? ' (' + d.guests.length + ')' : '');
   }
 
-  // ---- tabs: Party (getting people in, and how they hear), Requests & chat, Setup (rarely touched)
-  var currentTab = 'party', talkBadges = { requests: 0, chat: 0 }, chatSeen = null;
-  function showTab(tab) {
-    currentTab = tab;
-    var panels = document.querySelectorAll('.tab-panel'), tabs = document.querySelectorAll('.tabs button');
-    for (var i = 0; i < panels.length; i++) panels[i].hidden = panels[i].getAttribute('data-tab') !== tab;
-    for (i = 0; i < tabs.length; i++) tabs[i].setAttribute('aria-selected', tabs[i].getAttribute('data-tab') === tab ? 'true' : 'false');
-    if (tab === 'talk') { renderChat.key = null; refreshChat(); }
-    renderLive(); showTalkBadge();
+  // ---- views: home (the now card, tiles and people) and one view per tile, plus Settings for everything else.
+  // The page always opens on home. Each view has a Back button, and the browser's Back works too.
+  var currentView = 'home', talkBadges = { requests: 0, chat: 0 }, chatSeen = null;
+  function showView(name, fromHistory) {
+    if (!$('view-' + name)) name = 'home';
+    var was = currentView;
+    currentView = name;
+    var views = document.querySelectorAll('.view');
+    for (var i = 0; i < views.length; i++) views[i].hidden = views[i].getAttribute('data-view') !== name;
+    if (!fromHistory && name !== was) {
+      if (name === 'home') history.replaceState(null, '', location.pathname);
+      else if (was === 'home') history.pushState({ view: name }, '', '#' + name);
+      else history.replaceState({ view: name }, '', '#' + name);
+    }
+    if (name === 'chat') { renderChat.key = null; refreshChat(); }
+    if (name !== was) window.scrollTo(0, 0);
+    renderLive(); renderTiles();
   }
-  document.querySelector('.tabs').addEventListener('click', function (e) {
-    var b = e.target.closest && e.target.closest('button[data-tab]');
-    if (b) showTab(b.getAttribute('data-tab'));
+  window.addEventListener('popstate', function () { showView((location.hash || '').slice(1) || 'home', true); });
+  document.addEventListener('click', function (e) {
+    var open = e.target.closest && e.target.closest('[data-open]');
+    if (open) { showView(open.getAttribute('data-open')); return; }
+    if (e.target.closest && e.target.closest('[data-back]')) {
+      if (history.state && history.state.view) history.back(); else showView('home');
+    }
   });
   function badge(id, n) { var b = $(id); b.hidden = !n; b.textContent = n; }
-  function showTalkBadge() { badge('badge-talk', currentTab === 'talk' ? 0 : talkBadges.requests + talkBadges.chat); }
+  // ⓘ: the explaining sentence, one tap away. Inside a switch's <label> it must not flip the switch.
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('button.info[aria-controls]');
+    if (!b) return;
+    e.preventDefault();
+    var open = b.getAttribute('aria-expanded') !== 'true';
+    b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    $(b.getAttribute('aria-controls')).hidden = !open;
+  });
+  function showTalkBadge() { renderTiles(); }
+  // What each tile says right now, so home reads like the party, not a menu.
+  function renderTiles() {
+    badge('badge-requests', talkBadges.requests);
+    badge('badge-chat', currentView === 'chat' ? 0 : talkBadges.chat);
+    // the count is the badge; the chip is only for live state worth a glance
+    var playing = state && state.requests && state.requests.playing;
+    $('tileRequestsSub').textContent = playing ? '▶ ' + playing.text : '';
+    $('tileChatSub').textContent = '';
+    $('tileWatchSub').textContent = watch && watch.on ? (watch.playing ? '▶ ' : '⏸ ') + watch.title : '';
+    var L = lastLobby || {};
+    $('tileInviteSub').textContent = L.mode === 'locked' ? '🔒 Locked'
+      : L.mode === 'ask' && L.joinCode ? '🔢 ' + L.joinCode.slice(0, 3) + ' ' + L.joinCode.slice(3) : '';
+  }
 
   // ---- the live bar: is sound going out, to how many, and who is waiting at the door
   function renderLive() {
@@ -1100,18 +1183,33 @@
     var req = state.requests && state.requests.playing, watching = watch && watch.on;
     $('liveBar').className = 'live' + (n || watching ? ' on' : '');
     // the first line: what everyone is hearing or watching, in party words
+    // the first line: what everyone is hearing or watching, then a few icon-and-number chips
+    var chips = [];   // [icon, number or word, words for screen readers]
     if (watching) {
       var screens = (watch.watching || []).length, counting = watch.playing && watch.at > Date.now() / 1000;
       $('liveTitle').textContent = (counting ? 'Counting down: ' : watch.playing ? 'Watching ' : 'Paused: ') + watch.title;
-      $('liveSub').textContent = '· ' + (watch.kind === 'youtube' ? 'YouTube · ' : watch.kind === 'elsewhere' ? watch.app + ' · ' : '') +
-        (screens ? screens + (screens === 1 ? ' screen' : ' screens') : 'no screens yet');
+      if (watch.kind === 'youtube') chips.push(['▶️', 'YouTube', '']);
+      else if (watch.kind === 'elsewhere') chips.push(['🍿', watch.app, '']);
+      chips.push(['🖥️', screens, screens === 1 ? 'screen' : 'screens']);
     } else if (n) {
       $('liveTitle').textContent = req ? 'Playing ' + req.text : 'Playing ' + (loud.source.kind === 'everything' ? 'this laptop’s sound' : loud.name);
-      $('liveSub').textContent = '· on ' + n + (n === 1 ? ' phone' : ' phones') + (req ? ' · asked by ' + req.emoji + ' ' + req.by : '');
+      chips.push(['📱', n, n === 1 ? 'phone' : 'phones']);
+      if (req) chips.push([req.emoji, req.by, 'asked for it']);
     } else {
       $('liveTitle').textContent = lastLobby && lastLobby.party ? lastLobby.party + ' is ready' : 'Ready';
-      $('liveSub').textContent = guests.length ? '· nobody is listening yet. Play something on this laptop.'
-        : '· nobody here yet. Guests scan the code below.';
+      chips.push(guests.length ? ['🔇', 'Nothing playing', ''] : ['📨', 'Invite people', '']);
+    }
+    if (guests.length) chips.push(['👥', guests.length, guests.length === 1 ? 'guest' : 'guests']);
+    if (waiting.length) chips.push(['🚪', waiting.length, 'knocking']);
+    var sub = $('liveSub'), subKey = JSON.stringify(chips);
+    if (sub.getAttribute('data-key') !== subKey) {
+      sub.setAttribute('data-key', subKey);
+      clear(sub); sub.className = 'stats';
+      chips.forEach(function (c) {
+        var el = node('span', 'stat', c[0] + ' ' + c[1]);
+        if (c[2]) el.appendChild(node('span', 'sr', ' ' + c[2]));
+        sub.appendChild(el);
+      });
     }
     // the second line: who's here, face by face
     var who = $('liveWho'), key = JSON.stringify(guests.map(function (g) { return [g.id, g.emoji, g.name, !!g.connected, !!g.cohost]; }));
@@ -1125,14 +1223,14 @@
         who.appendChild(f);
       });
       if (guests.length > MAX) who.appendChild(node('span', 'more', '+' + (guests.length - MAX) + ' more'));
-      if (guests.length) who.insertBefore(node('span', '', guests.length === 1 ? 'Here:' : guests.length + ' here:'), who.firstChild);
+
     }
     $('liveKnock').hidden = !waiting.length;
-    badge('badge-party', currentTab === 'party' ? 0 : waiting.length);
+    renderTiles();
     if (waiting.length) {
       var v = waiting[0];
-      $('liveKnockText').textContent = v.emoji + ' ' + v.name + ' is knocking' + (v.heard ? ' ✓' : '') +
-        (waiting.length > 1 ? ' (+' + (waiting.length - 1) + ' more)' : '');
+      $('liveKnockText').textContent = '🚪 ' + v.emoji + ' ' + v.name + (v.heard ? ' ✓' : '') +
+        (waiting.length > 1 ? ' +' + (waiting.length - 1) : '');
       $('liveLetIn').setAttribute('data-id', v.id);
     }
   }
@@ -1157,7 +1255,7 @@
     partyEditing = true;
     $('partyName').value = (lastLobby && lastLobby.party) || '';
     if (lastLobby) renderParty(lastLobby);
-    showTab('party');
+    showView('home');
     setTimeout(function () { $('partyName').focus(); $('partyName').select(); }, 50);
   }
   function saveParty() {
@@ -1205,7 +1303,7 @@
     setupState.shown = true;
     $('setupName').value = (lastLobby && lastLobby.party) || '';
     $('setup').hidden = false;
-    showTab('party');
+    showView('home');
     setupGo('name');
     if (lastLobby) renderParty(lastLobby);
   }
@@ -1246,7 +1344,7 @@
   function cmdActions() {
     var acts = [], L = lastLobby || { waiting: [], guests: [], mode: 'ask' };
     function add(group, icon, label, run, why) { acts.push({ group: group, icon: icon, label: label, run: run, why: why || '' }); }
-    function go(tab, id) { return function () { showTab(tab); if (id) setTimeout(function () { $(id).scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 50); }; }
+    function go(view, id) { return function () { showView(view); if (id) setTimeout(function () { $(id).scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 50); }; }
     (L.waiting || []).forEach(function (v) {
       add('At the door', '🚪', 'Let ' + v.name + ' in', function () { doorAction('/api/lobby/' + v.id + '/admit'); }, v.emoji + ' knocking');
       add('At the door', '✋', 'Not now, ' + v.name, function () { doorAction('/api/lobby/' + v.id + '/decline'); });
@@ -1258,7 +1356,7 @@
     Object.keys(modes).forEach(function (m) {
       if (L.mode !== m) add('At the door', modes[m][0], modes[m][1], function () { document.querySelector('#doorMode button[data-mode=' + m + ']').click(); });
     });
-    add('At the door', '🔢', 'Show the join code for a laptop', go('party', 'joinCodeBox'));
+    add('At the door', '🔢', 'Show the join code for a laptop', go('invite', 'joinCodeBox'));
     add('At the door', '📺', 'Show the join screen on the big screen', openStage, 'for a TV or projector');
     add('At the door', '📨', 'Share the invite', shareInvite, 'group chat, message, email');
     add('Setup', '🧭', 'Run the first-time setup again', openSetup, 'name, door, microphone, code');
@@ -1269,16 +1367,16 @@
       add('Movie', '⏹️', 'Stop the movie', function () { $('watchStop').click(); });
     } else {
       add('Devices', '🎮', remote && remote.enabled ? 'Turn off the phone remote' : 'Use my phone as a mouse and keyboard', function () {
-        api('POST', '/api/remote', { enabled: !(remote && remote.enabled) }).then(function (r) { renderRemote(r); go('setup', 'remoteCard')(); });
+        api('POST', '/api/remote', { enabled: !(remote && remote.enabled) }).then(function (r) { renderRemote(r); go('settings', 'remoteCard')(); });
       }, 'touchpad, typing, voice');
       add('Movie', '▶️', 'Watch a YouTube video together', function () {
-        go('party', 'watchCard')(); document.querySelector('.watch-from button[data-from=youtube]').click(); setTimeout(function () { $('watchYt').focus(); }, 300);
+        go('watch')(); document.querySelector('.watch-from button[data-from=youtube]').click(); setTimeout(function () { $('watchYt').focus(); }, 300);
       }, 'paste a link');
       add('Movie', '🍿', 'Watch Netflix or another app together', function () {
-        go('party', 'watchCard')(); document.querySelector('.watch-from button[data-from=app]').click(); setTimeout(function () { $('watchAppTitle').focus(); }, 300);
+        go('watch')(); document.querySelector('.watch-from button[data-from=app]').click(); setTimeout(function () { $('watchAppTitle').focus(); }, 300);
       }, 'shared countdown');
       (watchVideos || []).slice(0, 8).forEach(function (v) {
-        add('Movie', '🎬', 'Start ' + v.name.replace(/\.[^.]+$/, ''), function () { watchAction('start', { path: v.path }).then(function () { go('party', 'watchCard')(); }); }, 'for everyone');
+        add('Movie', '🎬', 'Start ' + v.name.replace(/\.[^.]+$/, ''), function () { watchAction('start', { path: v.path }).then(function () { go('watch')(); }); }, 'for everyone');
       });
     }
     (L.guests || []).forEach(function (v) {
@@ -1288,15 +1386,15 @@
     (L.guests || []).forEach(function (v) {
       add('Guests', '👋', 'Remove ' + v.name, function () { doorAction('/api/guests/' + v.id + '/remove'); });
     });
-    add('Sound', '🎯', 'Sync the room', function () { showTab('party'); $('syncBtn').click(); }, 'lines every speaker up');
-    add('Sound', '🔈', 'Set each device’s volume', go('party', 'speakers'));
-    add('Talk', '🎵', 'See song requests', go('talk'));
-    add('Talk', '💬', 'Open the party chat', go('talk', 'chatLog'));
+    add('Sound', '🎯', 'Sync the room', function () { showView('sync'); $('syncBtn').click(); }, 'lines every speaker up');
+    add('Sound', '🔈', 'Set each device’s volume', go('settings', 'speakers'));
+    add('Talk', '🎵', 'See song requests', go('requests'));
+    add('Talk', '💬', 'Open the party chat', go('chat'));
     add('Talk', '🧹', 'Clear the chat', function () { $('chatClear').click(); });
-    add('Home', '📱', 'Pair a phone or laptop', function () { showTab('setup'); $('pairBtn').click(); }, 'so it skips the door');
+    add('Home', '📱', 'Pair a phone or laptop', function () { showView('settings'); $('pairBtn').click(); }, 'so it skips the door');
     add('Home', '📁', 'Open the shared folder', function () { api('POST', '/api/files/open-folder', {}).catch(fail); });
     add('Home', '🗂️', 'Find a file on the home drive', function () { window.open('/files', '_blank', 'noopener'); });
-    add('Home', '⚙️', 'Channels and setup', go('setup'));
+    add('Home', '⚙️', 'Settings: door, speakers, channels', go('settings'));
     return acts;
   }
   function cmdMatch(a, words) {
@@ -1858,7 +1956,8 @@
   refreshDevices();
   setInterval(function () { if (!pairing.timer) refreshDevices(); }, 5000);
 
-  showTab(currentTab);
+  if (location.hash) history.replaceState(null, '', location.pathname);   // a new visit always starts on home
+  showView('home', true);
   refreshDoor();
   setInterval(refreshDoor, 1000);
   refresh();
