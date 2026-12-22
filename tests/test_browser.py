@@ -231,6 +231,10 @@ def test_guest_hears_sound_soon_after_being_let_in(server, browser):
     assert st["listening"] and st["ctxState"] == "running"
     print(f"\n  page {loaded:.2f}s · knock {knocked:.2f}s · let in to sound {to_sound:.2f}s")
     assert loaded + knocked + to_sound < 3.0
+    assert page.is_visible("#welcome")                                # mark the moment: "You're in 🎸"
+    assert page.inner_text("#welcomeTitle").startswith("You’re in ")
+    assert "The music’s starting." in page.inner_text("#welcomeText")
+    page.wait_for_selector("#welcome", state="hidden", timeout=5000)  # then it gets out of the way
     assert errors == []
     page.close()
 
@@ -409,6 +413,33 @@ def test_new_host_is_walked_through_setup(server, browser):
     finally:
         json_post(server + "/api/party", {"name": ""})
         json_post(server + "/api/setup", {"done": True})
+        host.close()
+
+
+def test_microphone_is_explained_once_before_it_is_used(server, browser):
+    """Listen for knocks and Sync the room share one explainer, shown before the browser's own prompt."""
+    host = browser.new_page()
+    errors = watch_errors(host)
+    try:
+        host.goto(server + "/control")
+        host.wait_for_selector("#hearRow", timeout=5000)
+        host.click("#hear")
+        host.wait_for_selector("#micAsk:not([hidden])", timeout=5000)
+        assert "Knocks" in host.inner_text("#micAsk") and "Sync the room" in host.inner_text("#micAsk")
+        host.click("#micLater")                                       # Not now: nothing turns on
+        assert host.is_hidden("#micAsk") and not host.is_checked("#hear")
+
+        host.click("#syncBtn")                                        # the other use asks the same way
+        host.wait_for_selector("#micAsk:not([hidden])", timeout=5000)
+        host.keyboard.press("Escape")
+        assert host.is_hidden("#micAsk") and host.inner_text("#syncResult") == ""
+
+        host.click("#hearRow .mic-why")                               # "What does it hear?" only explains
+        host.wait_for_selector("#micInfoActs:not([hidden])", timeout=5000)
+        host.click("#micGotIt")
+        assert host.is_hidden("#micAsk") and not host.is_checked("#hear")
+        assert errors == []
+    finally:
         host.close()
 
 

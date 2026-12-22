@@ -100,6 +100,12 @@
   .setup-join { display: flex; gap: 14px; align-items: center; margin: 6px 0 4px; }
   .setup-join img { width: 120px; height: 120px; flex: none; background: #fff; border-radius: 10px; padding: 5px; }
   .setup-join .addr { font: 700 15px ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--accent); word-break: break-all; }
+  .mic-uses { margin: 12px 0; padding: 0; list-style: none; }
+  .mic-uses li { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); }
+  .mic-uses li:first-child { border-top: 0; }
+  .mic-uses .ico { flex: none; font-size: 22px; line-height: 1.2; }
+  .mic-uses strong { display: block; }
+  .mic-uses span { font-size: 14px; color: var(--muted); }
   .setup-skip { position: absolute; top: 14px; right: 16px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
   .join img { width: 132px; height: 132px; flex: none; background: #fff; border-radius: 12px; padding: 6px; }
   @media (max-width: 420px) { .join { flex-direction: column; align-items: stretch; } .join img { width: 200px; height: 200px; align-self: center; } }
@@ -332,7 +338,8 @@
         <h2>Check they’re in the room</h2>
         <p>When someone knocks, their phone plays a short tone. If this laptop’s microphone hears it, you see a ✓ by
           their name, so you know it’s a guest in the room and not someone else on the Wi-Fi.</p>
-        <p class="note">It only listens for that tone. Nothing is recorded or sent anywhere. Your browser asks you first.</p>
+        <p class="note">It only listens for that tone, and for the ticks when you Sync the room. Nothing is recorded or
+          sent anywhere. Your browser asks you first.</p>
         <div class="setup-acts"><button type="button" class="primary" id="setupMicOn">Turn on the microphone</button>
           <button type="button" class="link-btn" id="setupMicSkip">Not now</button></div>
       </section>
@@ -345,6 +352,23 @@
           <button type="button" id="setupBig">Show on the big screen</button>
           <button type="button" id="setupShare">Share invite</button></div>
       </section>
+    </div>
+  </div>
+  <div class="setup" id="micAsk" hidden role="dialog" aria-modal="true" aria-labelledby="micAskTitle">
+    <div class="setup-box">
+      <p class="setup-step">The microphone</p>
+      <h2 id="micAskTitle">This laptop can hear the room</h2>
+      <p>It listens for two things, only while you’ve turned one on:</p>
+      <ul class="mic-uses">
+        <li><span class="ico" aria-hidden="true">🚪</span><div><strong>Knocks</strong>
+          <span>A guest’s phone plays a short tone when they knock. If this laptop hears it, you see a ✓ by their name.</span></div></li>
+        <li><span class="ico" aria-hidden="true">🎯</span><div><strong>Sync the room</strong>
+          <span>Each speaker plays a tick, and this laptop lines them up so they sound like one.</span></div></li>
+      </ul>
+      <p class="note">It listens only for Wavelength’s own sounds. Nothing is recorded or sent anywhere, and it stops when you turn it off.</p>
+      <div class="setup-acts" id="micAskActs"><button type="button" class="primary" id="micAllow">Allow the microphone</button>
+        <button type="button" class="link-btn" id="micLater">Not now</button></div>
+      <div class="setup-acts" id="micInfoActs" hidden><button type="button" class="primary" id="micGotIt">Got it</button></div>
     </div>
   </div>
   <div class="stage" id="stage" hidden role="dialog" aria-modal="true" aria-label="Join screen">
@@ -375,7 +399,8 @@
 
     <label class="switch" id="hearRow">
       <span><strong>Listen for knocks</strong><br>
-        <span class="note" id="hearNote">Uses this laptop's microphone to check that knocking phones are in the room. Nothing is recorded.</span></span>
+        <span class="note"><span id="hearNote">Puts a ✓ by guests whose phones this laptop hears, so you know they’re in the room.</span>
+          <button type="button" class="link-btn mic-why">What does it hear?</button></span></span>
       <input type="checkbox" id="hear">
     </label>
     <div class="meter" id="hearMeter" hidden><span></span></div>
@@ -449,9 +474,9 @@
 
   <h2>Sync the room</h2>
   <div class="card">
-    <p class="note" style="margin:0 0 12px">Every listening device plays a short tick in turn. This laptop's microphone
-      hears how early or late each one is and lines them all up, so they sound like one speaker. Keep the room
-      fairly quiet for a few seconds. Nothing is recorded.</p>
+    <p class="note" style="margin:0 0 12px">Every listening device plays a short tick in turn, and this laptop lines
+      them up by ear so they sound like one speaker. Keep the room fairly quiet for a few seconds.
+      <button type="button" class="link-btn mic-why">What does it hear?</button></p>
     <button type="button" class="primary" id="syncBtn">Sync the room</button>
     <p class="note" id="syncResult" aria-live="polite"></p>
     <ul class="people" id="syncList" hidden></ul>
@@ -1205,6 +1230,7 @@
     api('POST', '/api/door', { mode: mode }).then(function (d) { renderDoor(d); setupGo(mode === 'ask' ? 'mic' : 'ready'); }, fail);
   });
   $('setupMicOn').addEventListener('click', function () {   // the browser asks for the microphone; the host answers
+    micExplainedNow();
     $('hear').checked = true;
     startHearing();
     setupGo('ready');
@@ -1565,7 +1591,43 @@
         stopHearing();
       });
   }
-  $('hear').addEventListener('change', function () { if ($('hear').checked) startHearing(); else stopHearing(); });
+  // One explainer for everything the microphone does, shown before the browser's own prompt the first time,
+  // so the scariest permission arrives once, with a reason.
+  var micAsk = { go: null, no: null };
+  function micExplained() { try { return localStorage.getItem('wl.micExplained') === '1'; } catch (e) { return false; } }
+  function micExplainedNow() { try { localStorage.setItem('wl.micExplained', '1'); } catch (e) { /* private mode */ } }
+  function showMicAsk(info) {
+    $('micAskActs').hidden = info; $('micInfoActs').hidden = !info;
+    $('micAsk').hidden = false;
+    setTimeout(function () { $(info ? 'micGotIt' : 'micAllow').focus(); }, 30);
+  }
+  function closeMicAsk(allowed) {
+    var go = micAsk.go, no = micAsk.no;
+    micAsk.go = micAsk.no = null;
+    $('micAsk').hidden = true;
+    if (allowed && go) { micExplainedNow(); go(); } else if (!allowed && no) no();
+  }
+  function withMic(go, no) {
+    if (micExplained()) { go(); return; }
+    var ask = function () { micAsk.go = go; micAsk.no = no; showMicAsk(false); };
+    if (navigator.permissions && navigator.permissions.query) {
+      navigator.permissions.query({ name: 'microphone' }).then(function (p) {
+        if (p.state === 'granted') { micExplainedNow(); go(); } else ask();
+      }, ask);
+    } else ask();
+  }
+  $('micAllow').addEventListener('click', function () { closeMicAsk(true); });
+  $('micLater').addEventListener('click', function () { closeMicAsk(false); });
+  $('micGotIt').addEventListener('click', function () { closeMicAsk(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('micAsk').hidden) closeMicAsk(false); });
+  Array.prototype.forEach.call(document.querySelectorAll('.mic-why'), function (b) {
+    b.addEventListener('click', function (e) { e.preventDefault(); showMicAsk(true); });   // inside a <label>: don't flip the switch
+  });
+
+  $('hear').addEventListener('change', function () {
+    if (!$('hear').checked) { stopHearing(); return; }
+    withMic(startHearing, function () { $('hear').checked = false; });
+  });
 
   // Self-test: play a knock through this computer's own speakers and see whether the microphone hears it.
   var testTimer = null;
@@ -1661,7 +1723,8 @@
     list.hidden = !(rows && rows.length);
   }
 
-  $('syncBtn').addEventListener('click', function () {
+  $('syncBtn').addEventListener('click', function () { withMic(syncRoom); });
+  function syncRoom() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.RoomSync) {
       showSyncResult('This browser can’t use the microphone here. Open this page in Chrome or Safari on this laptop.');
       return;
@@ -1722,7 +1785,7 @@
       if (rec) rec.stop();
       btn.disabled = false;
     });
-  });
+  }
 
   // ---- your devices: pairing (app/core/pairing.py) and the shared folder (app/services/files)
   var pairing = { timer: null, until: 0, count: -1 };

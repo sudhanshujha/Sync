@@ -228,6 +228,22 @@
   }
   .knocking.heard .heard-chip { background: rgba(var(--accent-rgb), .16); color: var(--accent); }
   @media (prefers-reduced-motion: reduce) { .knocking .me::after { animation: none; } }
+  /* "You're in": the moment the host taps Let in, before the page settles into the party */
+  .welcome { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 10px; padding: 24px; text-align: center; background: var(--bg); animation: welcomeIn .35s ease-out; cursor: pointer; }
+  .welcome[hidden] { display: none; }
+  .welcome.leaving { animation: welcomeOut .45s ease-in forwards; }
+  .welcome .me { position: relative; display: grid; place-items: center; width: 132px; height: 132px; border-radius: 50%;
+    background: rgba(var(--accent-rgb), .16); font-size: 66px; animation: welcomePop .5s cubic-bezier(.2, 1.6, .4, 1); }
+  .welcome .me::before, .welcome .me::after { content: ""; position: absolute; inset: -10px; border-radius: 50%;
+    border: 2px solid var(--accent); opacity: 0; animation: knockRing 1.6s ease-out infinite; }
+  .welcome .me::after { animation-delay: .8s; }
+  .welcome h1 { margin: 14px 0 0; font-size: 34px; }
+  .welcome p { margin: 0; max-width: 320px; color: var(--muted); font-size: 16px; }
+  @keyframes welcomeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes welcomeOut { to { opacity: 0; transform: scale(1.04); } }
+  @keyframes welcomePop { 0% { transform: scale(.4); } 100% { transform: scale(1); } }
+  @media (prefers-reduced-motion: reduce) { .welcome, .welcome.leaving, .welcome .me { animation: none; } .welcome .me::before, .welcome .me::after { display: none; } }
 
   .card { margin-top: 14px; padding: 16px; border-radius: 16px; background: var(--surface); box-shadow: 0 1px 0 var(--line) inset; }
   .row + .row { margin-top: 18px; }
@@ -373,6 +389,11 @@
   <h1 id="title">This PC</h1>
   <p id="source">Tap play to hear this PC's sound</p>
   <p class="people" id="people" hidden aria-label="Who's here"></p>
+  <div class="welcome" id="welcome" hidden role="status" aria-live="polite">
+    <div class="me" id="welcomeEmoji" aria-hidden="true"></div>
+    <h1 id="welcomeTitle">You’re in</h1>
+    <p id="welcomeText"></p>
+  </div>
 
   <div class="stage"><canvas id="viz" aria-hidden="true"></canvas><span class="watermark" aria-hidden="true">〰 Made with Wavelength</span></div>
 
@@ -1722,6 +1743,34 @@
     document.body.classList.remove('at-door');
     if (tapped && !listening) start(tapped);       // the Knock tap already allowed sound: play straight away
     else setStatus('Stopped', false, 'You’re in! Tap play to listen.');
+    welcome(!!tapped);
+  }
+
+  // The best moment of the product: the host taps Let in and the music starts. Mark it, then get out of the way.
+  function welcome(playing) {
+    var el = $('welcome');
+    $('welcomeEmoji').textContent = door.emoji || '🎉';
+    $('welcomeTitle').textContent = 'You’re in ' + (door.emoji || '🎉');
+    $('welcomeText').textContent = (partyName ? 'Welcome to ' + partyName + '. ' : 'Welcome to the party. ')
+      + (playing ? 'The music’s starting.' : 'Tap play to listen.');
+    el.className = 'welcome'; el.hidden = false;
+    fetch('/api/people', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      if (!d || !d.people || el.hidden) return;
+      var others = d.people.filter(function (p) { return !p.you; }), n = others.length + (d.unnamed || 0);
+      if (!n) return;
+      var shown = others.slice(0, 2), rest = n - shown.length;
+      var who = shown.map(function (p) { return p.name + ' ' + p.emoji; }).join(shown.length === 2 && !rest ? ' and ' : ', ');
+      who = who ? who + (rest ? ' and ' + rest + ' more' : '') : n + (n === 1 ? ' other person' : ' others');
+      $('welcomeText').textContent += ' ' + who + (n === 1 ? ' is' : ' are') + ' here.';
+    }).catch(function () {});
+    var leave = function () {
+      if (el.hidden || el.classList.contains('leaving')) return;
+      el.classList.add('leaving');
+      setTimeout(function () { el.hidden = true; el.className = 'welcome'; }, reduceMotion ? 0 : 450);
+    };
+    el.onclick = leave;
+    clearTimeout(welcome.timer);
+    welcome.timer = setTimeout(leave, 3200);
   }
 
   function applyDoor(d) {
