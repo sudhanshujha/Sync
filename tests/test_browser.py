@@ -276,6 +276,34 @@ def test_host_header_shows_who_is_here(server, browser):
     host.close()
 
 
+def test_guest_knock_is_honest_and_shows_who_is_here(server, browser):
+    """A guest is asked to hold the phone near the laptop only while the laptop really listens; once in, they see
+    who's here."""
+    ip = wifi_ip()
+    if ip is None:
+        pytest.skip("needs a Wi-Fi or Ethernet address, so the page counts as a guest")
+    guest = browser.new_page()
+    errors = watch_errors(guest)
+    guest.goto(server.replace("127.0.0.1", ip) + "/")
+    guest.wait_for_selector("#knockName", state="visible", timeout=5000)
+    guest.fill("#knockName", "Tara")
+    guest.click("#knockBtn")
+    guest.wait_for_function("document.getElementById('waitTitle').textContent === 'Waiting for the host to let you in…'",
+                            timeout=5000)
+    assert "Tara" in guest.inner_text("#waitText") and guest.is_hidden("#heardChip")
+    try:
+        json_post(server + "/api/presence/listening", {"on": True})             # the host turns on listening
+        guest.wait_for_function("document.getElementById('waitTitle').textContent === 'Knocking…'", timeout=5000)
+        assert guest.inner_text("#heardChip") == "Listening for your phone…"
+    finally:
+        json_post(server + "/api/presence/listening", {"on": False})
+    [tara] = [v for v in json_get(server + "/api/lobby")["waiting"] if v["name"] == "Tara"]
+    json_post(server + f"/api/lobby/{tara['id']}/admit", {})
+    guest.locator("#people .face.you", has_text="You").wait_for(timeout=8000)
+    assert errors == []
+    guest.close()
+
+
 def json_get(url):
     import json
     with urllib.request.urlopen(url, timeout=3) as r:

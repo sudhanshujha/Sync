@@ -1268,6 +1268,8 @@
   var hear = { ctx: null, stream: null, timer: null, decoder: null, buf: null, analyser: null, level: 0 };
   function stopHearing() {
     clearInterval(hear.timer);
+    // Tell guests' phones the laptop stopped listening, so they stop asking to be held near it.
+    if (hear.beat) { clearInterval(hear.beat); hear.beat = null; api('POST', '/api/presence/listening', { on: false }).catch(function () {}); }
     if (hear.stream) hear.stream.getTracks().forEach(function (t) { t.stop(); });
     if (hear.ctx) { try { hear.ctx.close(); } catch (e) { /* ignore */ } }
     hear.ctx = hear.stream = null;
@@ -1297,6 +1299,9 @@
         $('hearTestRow').hidden = false;
         $('hearTestResult').textContent = '';
         $('hearNote').textContent = 'Listening. Guests’ phones get a tick when this laptop hears them.';
+        // Guests' phones only ask to be held near the laptop while it's really listening.
+        var beat = function () { api('POST', '/api/presence/listening', { on: true }).catch(function () {}); };
+        clearInterval(hear.beat); hear.beat = setInterval(beat, 10000); beat();
         hear.timer = setInterval(function () {
           hear.analyser.getFloatTimeDomainData(hear.buf);
           var res = KnockTone.analyse(hear.buf, hear.ctx.sampleRate);

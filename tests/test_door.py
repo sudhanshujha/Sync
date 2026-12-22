@@ -223,6 +223,59 @@ def test_guests_cant_run_the_door(guests):
     asyncio.run(go())
 
 
+def test_hearing_only_while_the_host_says_so():
+    clock = Clock()
+    d = Door("ask", now=clock)
+    assert not d.hearing()
+    d.set_hearing(True)
+    assert d.hearing() and d.lobby()["hearing"]
+    clock.t += door_mod.HEARING_FOR_S + 1                     # the control page went away without saying so
+    assert not d.hearing()
+    d.set_hearing(True)
+    d.set_hearing(False)
+    assert not d.hearing()
+
+
+def test_who_is_here_shows_names_only_to_guests_inside(guests):
+    async def go():
+        client, manager, door = await start()
+        riya, kabir = guest_session(client), guest_session(client)
+        try:
+            me = await (await riya.post(client.make_url("/api/knock"), json={"name": "Riya", "emoji": "🎸"})).json()
+            assert me["hearing"] is False
+            lobby = await (await client.get("/api/lobby")).json()
+            await client.post(f"/api/lobby/{lobby['waiting'][0]['id']}/admit", json={})
+            door._last_knock.clear()
+            await kabir.post(client.make_url("/api/knock"), json={"name": "Kabir", "emoji": "🥁"})
+
+            outside = await (await kabir.get(client.make_url("/api/people"))).json()
+            assert outside == {"count": 1}                                    # waiting: a count, no names
+            d = await (await kabir.get(client.make_url("/api/door"))).json()
+            assert d["here"] == 1 and d["hearing"] is False
+
+            inside = await (await riya.get(client.make_url("/api/people"))).json()
+            [p] = inside["people"]
+            assert p == {"name": "Riya", "emoji": "🎸", "cohost": False, "you": True, "listening": False}
+
+            with mock.patch("app.core.http.is_local", as_guest):              # guests can't fake the listening
+                r = await riya.post(client.make_url("/api/presence/listening"), json={"on": True})
+            assert r.status == 403
+            await client.post("/api/presence/listening", json={"on": True})   # the host can
+            d = await (await kabir.get(client.make_url("/api/door"))).json()
+            assert d["hearing"] is True
+
+            lobby = await (await client.get("/api/lobby")).json()
+            await client.post(f"/api/lobby/{lobby['waiting'][0]['id']}/admit", json={})
+            inside = await (await riya.get(client.make_url("/api/people"))).json()
+            assert [(p["name"], p["you"]) for p in inside["people"]] == [("Riya", True), ("Kabir", False)]
+        finally:
+            await riya.close()
+            await kabir.close()
+            await client.close()
+            manager.stop_all()
+    asyncio.run(go())
+
+
 # ---- the join code: a laptop types it at the door and comes straight in
 def test_join_code_lets_in_at_once():
     clock = Clock()
