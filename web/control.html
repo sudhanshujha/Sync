@@ -73,6 +73,18 @@
   .join-code .digits { font: 800 34px/1.1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .12em; color: var(--accent); }
   .join-code .row2 { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
   .join-code .left { font-size: 13px; color: var(--muted); }
+  .join-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .join-acts .done { align-self: center; font-size: 13px; color: var(--accent); }
+  .stage { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.5vh; padding: 4vh 4vw; background: #05070a; color: #fff; text-align: center; }
+  .stage[hidden] { display: none; }
+  .stage h1 { margin: 0; font-size: clamp(32px, 7vh, 88px); line-height: 1.05; }
+  .stage .stage-sub { margin: 0; font-size: clamp(16px, 3vh, 34px); color: #b8c0cc; }
+  .stage img { width: min(46vh, 80vw); height: min(46vh, 80vw); background: #fff; border-radius: 3vh; padding: 2vh; }
+  .stage .stage-url { font: 700 clamp(20px, 4.5vh, 56px)/1.1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--accent); word-break: break-all; }
+  .stage .stage-code { margin: 0; font-size: clamp(16px, 3vh, 34px); color: #b8c0cc; }
+  .stage .stage-code[hidden] { display: none; }
+  .stage .stage-code strong { font: 800 1.6em ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .12em; color: #fff; }
+  .stage .stage-close { position: absolute; top: 16px; right: 16px; padding: 8px 14px; border-radius: 999px; border: 1px solid #334; background: transparent; color: #b8c0cc; font: inherit; cursor: pointer; }
   .join img { width: 132px; height: 132px; flex: none; background: #fff; border-radius: 12px; padding: 6px; }
   @media (max-width: 420px) { .join { flex-direction: column; align-items: stretch; } .join img { width: 200px; height: 200px; align-self: center; } }
   #urls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
@@ -274,7 +286,20 @@
       <p class="join-lead"><strong>Phones:</strong> point the camera at this code.</p>
       <p class="note" style="margin:4px 0 0">They need to be on the same Wi-Fi as this laptop. Or open:</p>
       <div id="urls"></div>
+      <div class="join-acts">
+        <button type="button" id="stageOpen">Show on the big screen</button>
+        <button type="button" id="inviteShare">Share invite</button>
+        <span class="done" id="inviteDone" hidden></span>
+      </div>
     </div>
+  </div>
+  <div class="stage" id="stage" hidden role="dialog" aria-modal="true" aria-label="Join screen">
+    <button type="button" class="stage-close" id="stageClose">Close · Esc</button>
+    <h1 id="stageTitle">Join the party</h1>
+    <p class="stage-sub">Same Wi-Fi, then point your camera here</p>
+    <img id="stageQr" alt="QR code guests scan to join">
+    <div class="stage-url" id="stageUrl"></div>
+    <p class="stage-code" id="stageCode" hidden>On a laptop? Type <strong id="stageDigits"></strong> at the door</p>
   </div>
   <div class="join-code" id="joinCodeBox" hidden>
     <p class="note" style="margin:0 0 6px"><strong>On a laptop?</strong> Open <strong id="joinShort"></strong> and type
@@ -926,6 +951,7 @@
       modeButtons[i].setAttribute('aria-checked', modeButtons[i].getAttribute('data-mode') === d.mode ? 'true' : 'false');
     }
     renderJoinCode(d);
+    renderStage();
     renderLive();
     $('doorNote').textContent = DOOR_NOTES[d.mode] + (d.mode === 'open' && d.anonymous
       ? ' ' + d.anonymous + (d.anonymous === 1 ? ' device is' : ' devices are') + ' listening without knocking.' : '');
@@ -1088,6 +1114,8 @@
       if (L.mode !== m) add('At the door', modes[m][0], modes[m][1], function () { document.querySelector('#doorMode button[data-mode=' + m + ']').click(); });
     });
     add('At the door', '🔢', 'Show the join code for a laptop', go('party', 'joinCodeBox'));
+    add('At the door', '📺', 'Show the join screen on the big screen', openStage, 'for a TV or projector');
+    add('At the door', '📨', 'Share the invite', shareInvite, 'group chat, message, email');
     add('At the door', '🏷️', L.party ? 'Rename the party' : 'Name the party', editParty, L.party || 'guests see it at the door');
     if (watch && watch.on) {
       add('Movie', watch.playing ? '⏸️' : '▶️', (watch.playing ? 'Pause ' : 'Play ') + watch.title + ' for everyone', function () { $('watchPlay').click(); });
@@ -1302,6 +1330,56 @@
     if ($('joinShort').textContent !== short) $('joinShort').textContent = short || 'this computer’s address';
   }
   $('joinNew').addEventListener('click', function () { doorAction('/api/join-code/new'); });
+
+  // Big join screen for a TV or projector, and a share sheet for the invite.
+  function inviteText() {
+    var party = lastLobby && lastLobby.party;
+    return (party ? 'Join ' + party : 'Join my party') + ' on Wi-Fi: ' + shareBase() + '/';
+  }
+  function renderStage() {
+    if ($('stage').hidden) return;
+    var party = lastLobby && lastLobby.party, join = shareBase() + '/';
+    $('stageTitle').textContent = party ? 'Join ' + party : 'Join the party';
+    $('stageUrl').textContent = join.replace(/^https?:\/\//, '').replace(/\/$/, '');
+    if ($('stageQr').getAttribute('data-for') !== join) {
+      $('stageQr').setAttribute('data-for', join);
+      $('stageQr').src = '/api/qr.svg?text=' + encodeURIComponent(join);
+    }
+    var L = lastLobby || {}, code = L.mode === 'ask' && L.joinCode;
+    $('stageCode').hidden = !code;
+    if (code) $('stageDigits').textContent = code.slice(0, 3) + ' ' + code.slice(3);
+  }
+  function openStage() {
+    $('stage').hidden = false;
+    renderStage();
+    var el = document.documentElement;
+    if (el.requestFullscreen) el.requestFullscreen().catch(function () { /* the overlay still fills the window */ });
+    $('stageClose').focus();
+  }
+  function closeStage() {
+    $('stage').hidden = true;
+    if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {});
+  }
+  $('stageOpen').addEventListener('click', openStage);
+  $('stageClose').addEventListener('click', closeStage);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('stage').hidden) closeStage(); });
+  document.addEventListener('fullscreenchange', function () { if (!document.fullscreenElement && !$('stage').hidden) $('stage').hidden = true; });
+  function shareInvite() {
+    var text = inviteText(), done = $('inviteDone');
+    function said(msg) { done.textContent = msg; done.hidden = false; setTimeout(function () { done.hidden = true; }, 2500); }
+    if (navigator.share) {
+      navigator.share({ title: (lastLobby && lastLobby.party) || 'Wavelength', text: text }).catch(function (e) {
+        if (e && e.name !== 'AbortError') copyInvite(text, said);
+      });
+    } else copyInvite(text, said);
+  }
+  function copyInvite(text, said) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { said('✓ Copied: paste it in your group chat'); },
+        function () { window.prompt('Copy this invite:', text); });
+    } else window.prompt('Copy this invite:', text);
+  }
+  $('inviteShare').addEventListener('click', shareInvite);
 
   function refreshDoor() {
     return api('GET', '/api/lobby').then(renderDoor, function () { /* refresh() reports connection problems */ });

@@ -345,6 +345,35 @@ def test_host_names_the_party_and_guests_see_it(server, browser):
         host.close()
 
 
+def test_big_join_screen_and_invite(server, browser):
+    """The host can put the join QR, address and code on a TV, and share a ready-made invite."""
+    json_post(server + "/api/door", {"mode": "ask"})
+    json_post(server + "/api/party", {"name": "Rooftop"})
+    context = browser.new_context(permissions=["clipboard-read", "clipboard-write"])
+    host = context.new_page()
+    errors = watch_errors(host)
+    try:
+        host.add_init_script("localStorage.setItem('wl.partyAsked', '1'); delete Navigator.prototype.share;")
+        host.goto(server + "/control")
+        host.wait_for_selector("#partyLine:not([hidden])", timeout=5000)
+        host.click("#stageOpen")
+        host.wait_for_selector("#stage:not([hidden])", timeout=5000)
+        assert host.inner_text("#stageTitle") == "Join Rooftop"
+        assert host.inner_text("#stageUrl") != "" and host.get_attribute("#stageQr", "src").startswith("/api/qr.svg")
+        assert len(host.inner_text("#stageDigits").replace(" ", "")) == 6      # guests knock, so the code shows
+        host.keyboard.press("Escape")
+        host.wait_for_selector("#stage", state="hidden", timeout=5000)
+
+        host.click("#inviteShare")                                    # no share sheet here, so it copies
+        host.wait_for_selector("#inviteDone:not([hidden])", timeout=5000)
+        text = host.evaluate("navigator.clipboard.readText()")
+        assert text.startswith("Join Rooftop on Wi-Fi: http") and text.endswith("/")
+        assert errors == []
+    finally:
+        json_post(server + "/api/party", {"name": ""})
+        context.close()
+
+
 def test_host_devices_see_the_drive_link(server, browser):
     page = browser.new_page()
     page.goto(server + "/")
