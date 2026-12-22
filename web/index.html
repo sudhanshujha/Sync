@@ -208,6 +208,7 @@
   .door-btn:disabled { opacity: .5; cursor: default; }
   .door-btn.quiet { background: var(--surface-2); color: var(--fg); font-weight: 700; }
   .door-msg { margin: 12px 0 0; font-size: 14px; color: var(--danger, #ff6b6b); min-height: 1.2em; }
+  body.at-door #status { visibility: hidden; }       /* "Stopped" before you're in reads like it's broken */
   .knocking { text-align: center; padding: 18px 0 6px; }
   .knocking .me {
     display: inline-grid; place-items: center; width: 112px; height: 112px; border-radius: 50%;
@@ -345,7 +346,7 @@
 
   <section id="door" aria-live="polite">
     <div id="doorForm">
-      <h1>Knock to join</h1>
+      <h1 id="doorTitle">Knock to join</h1>
       <p class="lead" id="doorLead">The host lets guests in.</p>
       <label class="door-field" for="knockName">Your name</label>
       <input id="knockName" type="text" maxlength="24" autocomplete="nickname" placeholder="e.g. Riya">
@@ -777,6 +778,7 @@
   var rolePref = String(load('role', 'auto'));
   var channelId = String(load('channel', '') || '');
   var pcName = String(load('pc', '') || '');   // the PC's name, remembered so we can show it before we connect
+  var partyName = '';                           // the host's name for the party, e.g. "Sudhanshu’s party"
   volume = isFinite(volume) ? clamp(volume, 0, MAX_VOLUME) : 1;
   delayMs = isFinite(delayMs) ? clamp(Math.round(delayMs), MIN_DELAY, MAX_DELAY) : 120;
   trimMs = isFinite(trimMs) ? clamp(Math.round(trimMs), MIN_TRIM, MAX_TRIM) : 0;
@@ -871,15 +873,16 @@
   function updateHeader() {
     var name = channelName(channelId) || (channels.length ? channels[0].name : '');
     var pc = pcName ? friendlyName(pcName) : '';
-    var title = channels.length > 1 ? name : pc || name;
+    var title = channels.length > 1 ? name : partyName || pc || name;
     ui.title.textContent = title || 'This PC';
     if (!fmt || !pc) {
       sourceText = pc ? 'Tap play to hear ' + pc : 'Tap play to hear this PC’s sound';
     } else {
       var shown = channels.length > 1 ? channelName(channelId) : '';
       sourceText = 'Streaming ' + (shown ? shown + ' ' : '') + 'from ' + pc;
-      document.title = (shown ? shown + ' – ' : '') + pc + ' – Wavelength';
+      document.title = (shown ? shown + ' – ' : '') + (partyName || pc) + ' – Wavelength';
     }
+    if (partyName && (!fmt || !pc)) document.title = partyName + ' – Wavelength';
     showSource();
   }
 
@@ -941,11 +944,11 @@
   // Share: invite someone in the room (same Wi-Fi), and the "Host your own" line that spreads Wavelength.
   $('invite').addEventListener('click', function () {
     var url = location.origin + '/';
-    var text = 'Listen along with me on Wavelength (same Wi-Fi):';
+    var text = partyName ? 'Join ' + partyName + ' on Wavelength (same Wi-Fi):' : 'Listen along with me on Wavelength (same Wi-Fi):';
     var note = $('inviteNote');
     function show(msg) { note.hidden = false; note.textContent = msg; }
     if (navigator.share) {
-      navigator.share({ title: 'Wavelength', text: text, url: url }).catch(function () { /* closed the sheet */ });
+      navigator.share({ title: partyName || 'Wavelength', text: text, url: url }).catch(function () { /* closed the sheet */ });
       return;
     }
     if (navigator.clipboard && window.isSecureContext) {
@@ -1724,6 +1727,8 @@
   function applyDoor(d) {
     renderEmojis(d.emojis || []);
     door.hearing = !!d.hearing;
+    if ((d.party || '') !== partyName) { partyName = d.party || ''; updateHeader(); }
+    $('doorTitle').textContent = partyName ? 'Join ' + partyName : 'Knock to join';
     var v = d.visitor;
     var wasIn = document.body.classList.contains('in-party');
     document.body.classList.toggle('in-party', !!d.admitted);    // song requests and chat wait for this

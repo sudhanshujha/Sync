@@ -9,7 +9,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from app.core import door as door_mod
 from app.core.door import (CLOSE_REMOVED, CODE_LENGTH, COOKIE, JOIN_CODE_S, JOIN_GRACE_S, MAX_WRONG_ALL,
-                           MAX_WRONG_EACH, SYMBOLS, Door, clean_code, clean_name, device_label)
+                           MAX_WRONG_EACH, SYMBOLS, Door, clean_code, clean_name, clean_party, device_label)
 from helpers import make_app
 
 IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1"
@@ -271,6 +271,37 @@ def test_who_is_here_shows_names_only_to_guests_inside(guests):
         finally:
             await riya.close()
             await kabir.close()
+            await client.close()
+            manager.stop_all()
+    asyncio.run(go())
+
+
+def test_party_name_is_kept(tmp_path):
+    assert clean_party("  Sudhanshu’s   party <3 ") == "Sudhanshu’s party 3" and clean_party(None) == ""
+    assert len(clean_party("x" * 80)) == 32
+    path = str(tmp_path / "Wavelength" / "party.json")
+    d = Door("ask", path=path)
+    assert d.party == "" and d.lobby()["party"] == ""
+    d.set_party("Riya’s birthday")
+    assert Door("ask", path=path).party == "Riya’s birthday"        # still named after a restart
+    d.set_party("   ")
+    assert Door("ask", path=path).party == ""
+
+
+def test_only_the_host_names_the_party(guests):
+    async def go():
+        client, manager, door = await start()
+        g = guest_session(client)
+        try:
+            with mock.patch("app.core.http.is_local", as_guest):
+                r = await g.post(client.make_url("/api/party"), json={"name": "Hacked"})
+            assert r.status == 403
+            r = await client.post("/api/party", json={"name": "Sudhanshu’s party"})
+            assert (await r.json())["party"] == "Sudhanshu’s party"
+            d = await (await g.get(client.make_url("/api/door"))).json()
+            assert d["party"] == "Sudhanshu’s party"
+        finally:
+            await g.close()
             await client.close()
             manager.stop_all()
     asyncio.run(go())

@@ -138,7 +138,8 @@ async def run(args):
     manager = ChannelManager(loop, pc_name, store, audio_source_factory(registry),
                              test_mode=test, app_capture=app_capture)
     pairing = Pairing(None if test else data_path("devices.json"))      # test mode forgets pairings on exit
-    door = Door("open" if args.open_door else "ask", home=lambda request: pairing.device_for(request) is not None)
+    door = Door("open" if args.open_door else "ask", home=lambda request: pairing.device_for(request) is not None,
+                path=None if test else data_path("party.json"))
     services = ServiceRegistry([AudioService(manager, speaker, list_sources), SystemService(loop, registry),
                                 door, pairing, (files := FilesService(pairing, args.share_dir, door)),
                                  RequestsService(door, pairing), ChatService(door, pairing),

@@ -62,6 +62,12 @@
   .tabs .badge[hidden] { display: none; }
   .tab-panel[hidden] { display: none; }
   .tab-panel > h2:first-child { margin-top: 22px; }
+  .name-party { margin-bottom: 14px; border: 1px solid rgba(var(--accent-rgb), .45); }
+  .name-party .row-inline { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .name-party input { flex: 1; min-width: 180px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); font: inherit; font-size: 16px; }
+  .party-line { display: flex; align-items: baseline; gap: 6px; margin: 0 0 8px; font-size: 14px; color: var(--muted); }
+  .party-line strong { color: var(--fg); }
+  .party-line button { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
   .join-code { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); }
   .join-code[hidden] { display: none; }
   .join-code .digits { font: 800 34px/1.1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .12em; color: var(--accent); }
@@ -251,7 +257,17 @@
   </nav>
 
   <section class="tab-panel" id="tab-party" data-tab="party" role="tabpanel" aria-label="Party">
+  <div class="card name-party" id="namePartyCard" hidden>
+    <strong>Name your party</strong>
+    <p class="note">Guests see it when they knock and on the invite, instead of this laptop’s name.</p>
+    <div class="row-inline">
+      <input id="partyName" maxlength="32" autocomplete="off" placeholder="e.g. Sudhanshu’s party" aria-label="Party name">
+      <button type="button" class="primary" id="partySave">Save</button>
+      <button type="button" id="partyLater">Not now</button>
+    </div>
+  </div>
   <h2>Guests join here</h2>
+  <p class="party-line" id="partyLine" hidden>Guests see <strong id="partyShow"></strong> <button type="button" id="partyRename">Rename</button></p>
   <div class="card join">
     <img id="joinQr" alt="QR code guests scan to listen">
     <div>
@@ -519,7 +535,7 @@
   }
 
   function renderState() {
-    $('pc').textContent = 'Control page · ' + state.pc;
+    $('pc').textContent = lastLobby && lastLobby.party ? lastLobby.party + ' · on ' + state.pc : 'Control page · ' + state.pc;
 
     var urls = $('urls');
     clear(urls);
@@ -933,7 +949,9 @@
     var heard = d.waiting.filter(function (v) { return v.heard; }).length;
     $('admitHeard').hidden = heard < 2;
     $('admitHeard').textContent = 'Let in all ' + heard + ' in the room';
-    document.title = (d.waiting.length ? '(' + d.waiting.length + ') ' : '') + baseTitle;
+    document.title = (d.waiting.length ? '(' + d.waiting.length + ') ' : '') + (d.party ? d.party + ' · Wavelength' : baseTitle);
+    if (state && state.pc) $('pc').textContent = d.party ? d.party + ' · on ' + state.pc : 'Control page · ' + state.pc;
+    renderParty(d);
 
     var guests = $('guests');
     clear(guests);
@@ -987,7 +1005,7 @@
       $('liveTitle').textContent = req ? 'Playing ' + req.text : 'Playing ' + (loud.source.kind === 'everything' ? 'this laptop’s sound' : loud.name);
       $('liveSub').textContent = '· on ' + n + (n === 1 ? ' phone' : ' phones') + (req ? ' · asked by ' + req.emoji + ' ' + req.by : '');
     } else {
-      $('liveTitle').textContent = 'Ready';
+      $('liveTitle').textContent = lastLobby && lastLobby.party ? lastLobby.party + ' is ready' : 'Ready';
       $('liveSub').textContent = guests.length ? '· nobody is listening yet. Play something on this laptop.'
         : '· nobody here yet. Guests scan the code below.';
     }
@@ -1021,6 +1039,38 @@
 
   // The command bar: everything the host can do right now, as a list to pick from. Nothing to type or remember;
   // typing a few letters only narrows the list. Built fresh each time it opens, from what's going on.
+  // ---------------------------------------------------------------- the party's name
+  // Asked once, on a new party: guests trust "Sudhanshu’s party" more than "FCs MacBook Pro".
+  var partyEditing = false;
+  function partyAsked() { try { return localStorage.getItem('wl.partyAsked') === '1'; } catch (e) { return false; } }
+  function renderParty(d) {
+    var named = !!d.party;
+    $('partyLine').hidden = !named || partyEditing;
+    $('partyShow').textContent = d.party;
+    $('namePartyCard').hidden = !(partyEditing || (!named && !partyAsked()));
+  }
+  function editParty() {
+    partyEditing = true;
+    $('partyName').value = (lastLobby && lastLobby.party) || '';
+    if (lastLobby) renderParty(lastLobby);
+    showTab('party');
+    setTimeout(function () { $('partyName').focus(); $('partyName').select(); }, 50);
+  }
+  function saveParty() {
+    var name = $('partyName').value.trim();
+    try { localStorage.setItem('wl.partyAsked', '1'); } catch (e) { /* private mode */ }
+    partyEditing = false;
+    api('POST', '/api/party', { name: name }).then(renderDoor, fail);
+  }
+  $('partySave').addEventListener('click', saveParty);
+  $('partyName').addEventListener('keydown', function (e) { if (e.key === 'Enter') saveParty(); if (e.key === 'Escape') $('partyLater').click(); });
+  $('partyLater').addEventListener('click', function () {
+    try { localStorage.setItem('wl.partyAsked', '1'); } catch (e) { /* private mode */ }
+    partyEditing = false;
+    if (lastLobby) renderParty(lastLobby);
+  });
+  $('partyRename').addEventListener('click', editParty);
+
   var cmdActs = [], cmdSel = 0;
   function cmdActions() {
     var acts = [], L = lastLobby || { waiting: [], guests: [], mode: 'ask' };
@@ -1038,6 +1088,7 @@
       if (L.mode !== m) add('At the door', modes[m][0], modes[m][1], function () { document.querySelector('#doorMode button[data-mode=' + m + ']').click(); });
     });
     add('At the door', '🔢', 'Show the join code for a laptop', go('party', 'joinCodeBox'));
+    add('At the door', '🏷️', L.party ? 'Rename the party' : 'Name the party', editParty, L.party || 'guests see it at the door');
     if (watch && watch.on) {
       add('Movie', watch.playing ? '⏸️' : '▶️', (watch.playing ? 'Pause ' : 'Play ') + watch.title + ' for everyone', function () { $('watchPlay').click(); });
       add('Movie', '⏪', 'Back 10 seconds', function () { $('watchBack').click(); });
