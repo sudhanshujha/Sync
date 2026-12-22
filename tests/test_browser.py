@@ -292,14 +292,19 @@ def test_guest_knock_is_honest_and_shows_who_is_here(server, browser):
     guest.wait_for_selector("#knockName", state="visible", timeout=5000)
     guest.fill("#knockName", "Tara")
     guest.wait_for_timeout(2100)                       # one knock per address every 2 s, and other tests knock too
+    guest.evaluate("window.tones = 0; var p = KnockTone.play; KnockTone.play = function () { tones++; return p.apply(this, arguments); }; 0")
     guest.click("#knockBtn")
     guest.wait_for_function("document.getElementById('waitTitle').textContent === 'Waiting for the host to let you in…'",
                             timeout=5000)
-    assert "Tara" in guest.inner_text("#waitText") and guest.is_hidden("#heardChip")
+    assert "Tara" in guest.inner_text("#waitText") and guest.is_hidden("#heardChip") and guest.is_hidden("#knockAgain")
     try:
         json_post(server + "/api/presence/listening", {"on": True})             # the host turns on listening
-        guest.wait_for_function("document.getElementById('waitTitle').textContent === 'Knocking…'", timeout=5000)
-        assert guest.inner_text("#heardChip") == "Listening for your phone…"
+        guest.wait_for_selector("#knockAgain:not([hidden])", timeout=5000)      # the tone is the guest's choice
+        guest.wait_for_timeout(1500)
+        assert guest.evaluate("tones") == 0, "the waiting phone made a sound by itself"
+        assert guest.inner_text("#waitTitle") == "Waiting for the host to let you in…"
+        guest.click("#knockAgain")
+        assert guest.evaluate("tones") == 1                                     # once, on the tap
     finally:
         json_post(server + "/api/presence/listening", {"on": False})
     [tara] = [v for v in json_get(server + "/api/lobby")["waiting"] if v["name"] == "Tara"]
@@ -441,6 +446,43 @@ def test_microphone_is_explained_once_before_it_is_used(server, browser):
         assert errors == []
     finally:
         host.close()
+
+
+def test_chat_pings_softly_and_sends_quick_emoji(server, browser):
+    """Someone else's message plays a soft ping (not your own, not old ones), and one tap sends an emoji."""
+    ip = wifi_ip()
+    if ip is None:
+        pytest.skip("needs a Wi-Fi or Ethernet address, so the page counts as a guest")
+    json_post(server + "/api/door", {"mode": "open"})
+    json_post(server + "/api/chat", {"text": "welcome all"})            # already there: no ping for it
+    guest = browser.new_page()
+    errors = watch_errors(guest)
+    try:
+        guest.goto(server.replace("127.0.0.1", ip) + "/")
+        guest.wait_for_selector("body.in-party", timeout=5000)
+        guest.click(".party-tabs button[data-ptab=chat]")
+        guest.wait_for_function("document.getElementById('chatLog').textContent.includes('welcome all')", timeout=5000)
+        guest.wait_for_timeout(2200)
+        assert guest.evaluate("wavelength.pings()") == 0
+
+        json_post(server + "/api/chat", {"text": "pizza is here 🍕"})     # the host says something
+        guest.wait_for_function("wavelength.pings() === 1", timeout=5000)
+
+        guest.wait_for_timeout(4100)
+        guest.click("#chatQuick button[aria-label='Send 🔥']")           # one tap sends it
+        guest.wait_for_selector("#chatLog li.mine.big", timeout=5000)     # emoji-only shows big
+        guest.wait_for_timeout(2200)
+        assert guest.evaluate("wavelength.pings()") == 1                  # not for your own message
+
+        guest.click("#chatSound")
+        assert guest.inner_text("#chatSound") == "🔕 Off"
+        json_post(server + "/api/chat", {"text": "last call"})
+        guest.wait_for_function("document.getElementById('chatLog').textContent.includes('last call')", timeout=5000)
+        assert guest.evaluate("wavelength.pings()") == 1                  # sound off: no ping
+        assert errors == []
+    finally:
+        guest.close()
+        json_post(server + "/api/door", {"mode": "ask"})
 
 
 def test_host_devices_see_the_drive_link(server, browser):
