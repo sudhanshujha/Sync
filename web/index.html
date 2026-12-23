@@ -313,7 +313,7 @@
   .seg button:hover { color: var(--fg); }
   .seg button.on, .seg button[aria-selected=true] { background: var(--fg); color: var(--bg); }
 
-  .party-tabs { margin-top: 14px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .party-tabs { margin-top: 14px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
   .party-tabs button, .party-tabs a {
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 76px;
     padding: 10px 6px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); color: var(--fg);
@@ -323,11 +323,35 @@
   .party-tabs button[aria-selected=true] { border-color: rgba(var(--accent-rgb), .6); background: rgba(var(--accent-rgb), .12); }
   .party-tabs .badge { position: absolute; top: 8px; right: 10px; }
   body:not(.in-party) .party-tabs { display: none; }
-  body[data-ptab=chat] #requests, body:not([data-ptab=chat]) #chat { display: none; }
+  body:not([data-ptab=requests]) #requests, body:not([data-ptab=chat]) #chat, body:not([data-ptab=aux]) #aux { display: none; }
   .party-tabs + .card { margin-top: 10px; }
+  /* The aux: who plays, asking to play, side rooms */
+  .now-chip { display: none; margin: 12px 0 0; padding: 10px 14px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); font-weight: 700; font-size: 14px; align-items: center; gap: 8px; }
+  body.in-party .now-chip.on { display: flex; }
+  .now-chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
+  .now-chip .live-tag { display: none; margin-left: auto; color: #ff4d4d; font-size: 12px; font-weight: 900; letter-spacing: .06em; }
+  .now-chip.paused .dot { background: var(--muted); }
+  @media (max-width: 480px) { .now-chip.live .live-tag { display: inline; } }
+  .now-chip.mine { border-color: rgba(var(--accent-rgb), .6); background: rgba(var(--accent-rgb), .12); }
+  .rooms { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 14px; }
+  .rooms button { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); font-weight: 700; font-size: 14px; cursor: pointer; }
+  .rooms button[aria-pressed=true] { border-color: rgba(var(--accent-rgb), .7); background: rgba(var(--accent-rgb), .15); }
+  .aux-state { display: grid; gap: 10px; }
+  .aux-state .big { font-size: 18px; font-weight: 800; margin: 0; }
+  .aux-btn { padding: 14px 18px; border: 0; border-radius: 999px; background: var(--accent); color: var(--accent-fg); font-weight: 800; font-size: 16px; cursor: pointer; }
+  .aux-btn.quiet { background: var(--surface-2); color: var(--fg); border: 1px solid var(--line); }
+  .aux-btn:disabled { opacity: .5; cursor: default; }
+  .aux-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .aux-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .aux-list li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--surface-2); }
+  .aux-list li span { flex: 1; }
+  .aux-list button { padding: 6px 12px; border-radius: 999px; border: 0; font-weight: 700; cursor: pointer; background: var(--accent); color: var(--accent-fg); }
+  .aux-list button.no { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+  .aux audio { width: 100%; }
+  .aux h3 { font-size: 14px; margin: 18px 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
   .party-tabs .badge { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--accent-fg); font-size: 12px; line-height: 18px; }
   .party-tabs .badge[hidden] { display: none; }
-  #requests > h2, #chat > h2 { display: none; }
+  #requests > h2, #chat > h2, #aux > h2 { display: none; }
   .code-toggle { display: block; margin: 16px 0 0; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 14px; text-decoration: underline; cursor: pointer; }
   .code-toggle[hidden], .code-field[hidden] { display: none; }
   details.card { padding: 0; }
@@ -450,7 +474,9 @@
 
   </section>
 
+  <p class="now-chip" id="nowChip" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="nowText"></span><span class="live-tag" aria-hidden="true">● LIVE</span></p>
   <div class="party-tabs" role="tablist" aria-label="Things to do">
+    <button type="button" role="tab" data-ptab="aux"><span class="ic" aria-hidden="true">🎸</span>Play <span class="badge" id="auxBadge" hidden></span></button>
     <button type="button" role="tab" data-ptab="requests"><span class="ic" aria-hidden="true">🎵</span>Ask for a song</button>
     <button type="button" role="tab" data-ptab="chat"><span class="ic" aria-hidden="true">💬</span>Chat <span class="badge" id="chatBadge" hidden></span></button>
     <a href="/watch" id="watchBtn"><span class="ic" aria-hidden="true">🎬</span>Watch</a>
@@ -465,6 +491,36 @@
     <p class="req-msg" id="askMsg" aria-live="polite"></p>
     <p class="req-now" id="reqNow" hidden></p>
     <ul class="req-list" id="reqList"></ul>
+  </section>
+  <section class="card aux" id="aux" hidden>
+    <h2>Play your music</h2>
+    <div class="rooms" id="auxRooms" role="group" aria-label="Rooms"></div>
+    <div class="aux-state" id="auxState"></div>
+    <div id="auxPlayer" hidden>
+      <div class="aux-row">
+        <label class="aux-btn" for="auxFile" id="auxPick">🎵 Pick songs</label>
+        <input type="file" id="auxFile" accept="audio/*" multiple hidden>
+        <button type="button" class="aux-btn quiet" id="auxNext" hidden>⏭ Next</button>
+      </div>
+      <p class="hint" id="auxSong"></p>
+      <audio id="auxAudio" controls preload="auto" hidden></audio>
+      <p class="hint">Everyone hears it together, you too. Keep this page open while it plays.</p>
+    </div>
+    <div id="auxApprove" hidden>
+      <h3>Want to play</h3>
+      <ul class="aux-list" id="auxAsks"></ul>
+    </div>
+    <div id="auxQueueBox" hidden>
+      <h3>Up next</h3>
+      <ul class="aux-list" id="auxQueue"></ul>
+    </div>
+    <h3>Side rooms</h3>
+    <p class="hint">Start your own room and play what you like for whoever joins. Everyone else keeps their music. Best with headphones.</p>
+    <form class="ask" id="roomForm">
+      <input id="roomName" maxlength="40" autocomplete="off" enterkeyhint="go" placeholder="Room name, like Chill corner" aria-label="Side room name">
+      <button type="submit">Start</button>
+    </form>
+    <p class="req-msg" id="auxMsg" aria-live="polite"></p>
   </section>
   <section class="card" id="chat" hidden>
     <h2>Party chat</h2>
@@ -610,6 +666,276 @@
   refresh();
   document.addEventListener('wavelength:in', refresh);
   timer = setInterval(refresh, 4000);
+})();
+</script>
+<script>
+// The aux: who's playing, asking to play, taking turns, and side rooms. A guest's own songs stream from this page
+// into the room, so everyone hears them in step. Polls while this page is open.
+(function () {
+  'use strict';
+  function $(id) { return document.getElementById(id); }
+  function node(tag, cls, text) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+  var card = $('aux'), stateBox = $('auxState'), msg = $('auxMsg'), view = null, timer = null, busy = false, lastKey = '';
+  var audio = $('auxAudio'), files = [], fileAt = 0;
+  var feed = { ws: null, ctx: null, proc: null, room: null, src: null };
+
+  function call(method, path, body) {
+    var init = { method: method, cache: 'no-store', headers: {} };
+    if (body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
+    return fetch(path, init).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) { var e = new Error(data.error || ('HTTP ' + res.status)); e.status = res.status; throw e; }
+        return data;
+      });
+    });
+  }
+  var msgTimer = null;
+  function say(text, bad) {
+    msg.textContent = text || '';
+    msg.classList.toggle('bad', !!bad);
+    clearTimeout(msgTimer);
+    if (text) msgTimer = setTimeout(function () { msg.textContent = ''; }, 6000);
+  }
+  function act(path, body) {
+    if (busy) return Promise.resolve();
+    busy = true;
+    var b = body || {};
+    if (!('room' in b) && current()) b.room = current().id;
+    return call('POST', path, b).then(render, function (e) { say(e.message, true); })
+      .then(function () { busy = false; }, function () { busy = false; });
+  }
+  function current() {
+    if (!view) return null;
+    var id = window.wlChannel ? window.wlChannel() : '';
+    return view.rooms.filter(function (r) { return r.id === id; })[0] ||
+           view.rooms.filter(function (r) { return r.id === view.main; })[0] || view.rooms[0];
+  }
+  function who(p) { return (p.emoji ? p.emoji + ' ' : '') + (p.you ? 'You' : p.name); }
+
+  // ---- what you see
+  function render(d) {
+    if (!d || !d.rooms) return;
+    view = d;
+    card.hidden = false;
+    if (window.wlRooms) window.wlRooms(d.rooms);
+    var room = current();
+    var was = window.wlChannel ? window.wlChannel() : '';
+    if (was && !d.rooms.some(function (r) { return r.id === was; }) && window.wlSwitchRoom) {
+      window.wlSwitchRoom(room.id, room.name);           // the side room you were in closed: back to the main room
+    }
+    // rebuild only what changed, so a button isn't swapped out under a finger mid-tap
+    var key = JSON.stringify([d.rooms, d.host, room.id, d.onAir]);
+    if (key !== lastKey) {
+      lastKey = key;
+      renderRooms(d, room);
+      renderChip(d, room);
+      renderState(room);
+      renderLists(room);
+    }
+    // On the host's own laptop: its own sound goes straight to its speakers, so the room only plays here
+    // while a guest has the aux.
+    if (window.wlHereQuiet) window.wlHereQuiet(d.host && !room.side && !room.holder);
+    var waiting = d.rooms.reduce(function (n, r) { return n + (r.canApprove && r.asks.length ? r.asks.length : 0); }, 0);
+    $('auxBadge').hidden = !waiting;
+    $('auxBadge').textContent = waiting;
+    if (room.mine !== 'holding') stopFeed();
+  }
+  function renderRooms(d, room) {
+    var box = $('auxRooms');
+    box.textContent = '';
+    box.hidden = d.rooms.length < 2;
+    d.rooms.forEach(function (r) {
+      var b = node('button', '', (r.side ? '🎧 ' : '🏠 ') + r.name + (r.listeners ? ' · ' + r.listeners : ''));
+      b.type = 'button';
+      b.setAttribute('aria-pressed', r.id === room.id ? 'true' : 'false');
+      b.addEventListener('click', function () { if (window.wlSwitchRoom) window.wlSwitchRoom(r.id, r.name); lastKey = ''; render(view); });
+      box.appendChild(b);
+    });
+  }
+  function renderChip(d, room) {
+    var chip = $('nowChip'), text, icon, live = false, paused = false;
+    var party = (window.wlPartyName && window.wlPartyName()) || 'the host';
+    if (room.holder) {
+      icon = '🎸 '; live = true;
+      text = room.holder.you ? 'You have the aux' : (room.holder.emoji ? room.holder.emoji + ' ' : '') + room.holder.name + '’s phone';
+    } else if (room.side) { icon = '🎧 '; text = 'Nobody’s playing in ' + room.name; }
+    else if (d.onAir === false) { icon = '⏸ '; text = 'Paused by the host'; paused = true; }
+    else { icon = '📡 '; text = 'Live from ' + (d.host ? 'this laptop' : party); live = true; }
+    if (room.side) text = room.name + ' · ' + text;
+    $('nowText').textContent = icon + text;
+    chip.classList.add('on');
+    chip.classList.toggle('mine', !!(room.holder && room.holder.you));
+    chip.classList.toggle('live', live);
+    chip.classList.toggle('paused', paused);
+  }
+  function button(text, cls, fn) {
+    var b = node('button', 'aux-btn' + (cls ? ' ' + cls : ''), text);
+    b.type = 'button';
+    b.addEventListener('click', fn);
+    return b;
+  }
+  function renderState(room) {
+    stateBox.textContent = '';
+    var mineSide = room.side && room.owner && room.owner.you;
+    $('auxPlayer').hidden = room.mine !== 'holding';
+    if (room.mine === 'holding') {
+      stateBox.appendChild(node('p', 'big', mineSide ? '🎸 Your room: play anything' : '🎉 You have the aux'));
+      var row = node('div', 'aux-row');
+      if (!mineSide) row.appendChild(button('👋 Pass the aux', 'quiet', function () { stopFeed(); act('/api/aux/done'); }));
+      if (mineSide) row.appendChild(button('✕ Close my room', 'quiet', closeRoom));
+      stateBox.appendChild(row);
+      if (room.queue.length) stateBox.appendChild(node('p', 'hint', who(room.queue[0]) + ' is up next.'));
+    } else if (room.mine === 'queued') {
+      stateBox.appendChild(node('p', 'big', room.place === 1 ? '⏳ You’re up next' : '⏳ You’re #' + room.place + ' in line'));
+      stateBox.appendChild(node('p', 'hint', 'It’s yours when ' + (room.holder ? who(room.holder) : 'the host') + ' passes the aux.'));
+      stateBox.appendChild(button('Leave the line', 'quiet', function () { act('/api/aux/done'); }));
+    } else if (room.mine === 'asked') {
+      stateBox.appendChild(node('p', 'big', '🙋 Asked to play'));
+      stateBox.appendChild(node('p', 'hint', 'Waiting for ' + (room.side ? room.owner.name : 'the host') + ' to say yes.'));
+      stateBox.appendChild(button('Cancel', 'quiet', function () { act('/api/aux/done'); }));
+    } else if (view.host && !room.side) {
+      stateBox.appendChild(node('p', 'hint', 'This laptop has the aux. It stays quiet here and joins in when a guest plays.'));
+      if (room.holder) stateBox.appendChild(button('↩ Take the aux back', 'quiet', function () { act('/api/aux/take-back'); }));
+    } else {
+      stateBox.appendChild(button('🙋 Ask to play', '', function () { act('/api/aux/ask'); }));
+      stateBox.appendChild(node('p', 'hint', room.side ? room.owner.name + ' decides who plays in this room.'
+        : 'Play a song from your phone for everyone. The host says yes, then it’s your turn.'));
+    }
+    if (room.canApprove && room.holder && !room.holder.you && (view.canHost || mineSide)) {
+      stateBox.appendChild(button('↩ Take the aux back', 'quiet', function () { act('/api/aux/take-back'); }));
+    }
+  }
+  function renderLists(room) {
+    var asks = $('auxAsks'), queue = $('auxQueue');
+    asks.textContent = ''; queue.textContent = '';
+    var showAsks = room.canApprove && room.asks.length;
+    $('auxApprove').hidden = !showAsks;
+    if (showAsks) room.asks.forEach(function (p) {
+      var li = node('li');
+      li.appendChild(node('span', '', who(p)));
+      var yes = node('button', '', 'Let play'), no = node('button', 'no', 'Not now');
+      yes.addEventListener('click', function () { act('/api/aux/approve', { who: p.key }); });
+      no.addEventListener('click', function () { act('/api/aux/decline', { who: p.key }); });
+      li.appendChild(yes); li.appendChild(no);
+      asks.appendChild(li);
+    });
+    $('auxQueueBox').hidden = !room.queue.length;
+    room.queue.forEach(function (p, i) { queue.appendChild(node('li', '', (i + 1) + '. ' + who(p))); });
+  }
+  function closeRoom() {
+    var room = current();
+    stopFeed();
+    if (window.wlSwitchRoom) window.wlSwitchRoom(view.main);
+    call('POST', '/api/rooms/' + encodeURIComponent(room.id) + '/close', {}).then(render, function (e) { say(e.message, true); });
+  }
+
+  $('roomForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var name = $('roomName').value.trim();
+    if (!name) { say('Give your room a name', true); return; }
+    call('POST', '/api/rooms', { name: name }).then(function (d) {
+      $('roomName').value = '';
+      say('Room started. Pick songs to play in it.');
+      var made = d.rooms.filter(function (r) { return r.id === d.created; })[0];
+      if (window.wlSwitchRoom) window.wlSwitchRoom(d.created, made && made.name);
+      lastKey = '';
+      render(d);
+    }, function (err) { say(err.message, true); });
+  });
+
+  // ---- your songs, streamed into the room
+  $('auxFile').addEventListener('change', function () {
+    files = Array.prototype.slice.call(this.files || []);
+    this.value = '';
+    if (!files.length) return;
+    fileAt = 0;
+    playFile();
+  });
+  $('auxNext').addEventListener('click', function () { if (files.length) { fileAt = (fileAt + 1) % files.length; playFile(); } });
+  audio.addEventListener('ended', function () {
+    if (fileAt + 1 < files.length) { fileAt++; playFile(); }
+    else $('auxSong').textContent = 'That was the last one. Pick more, or pass the aux.';
+  });
+  function playFile() {
+    var f = files[fileAt];
+    if (!f) return;
+    if (!startFeed()) return;
+    if (audio.src) URL.revokeObjectURL(audio.src);
+    audio.src = URL.createObjectURL(f);
+    audio.hidden = false;
+    $('auxNext').hidden = files.length < 2;
+    $('auxSong').textContent = '▶ ' + f.name.replace(/\.[^.]+$/, '') + (files.length > 1 ? '  (' + (fileAt + 1) + ' of ' + files.length + ')' : '');
+    if (window.wlListening && !window.wlListening()) say('Tap Start listening above to hear it too.');
+    audio.play().catch(function () { say('Tap ▶ to start the song.'); });
+  }
+  function startFeed() {
+    var room = current();
+    if (!room || room.mine !== 'holding') return false;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { say('This browser can’t play into the room.', true); return false; }
+    if (!feed.ctx) {
+      feed.ctx = new AC();
+      feed.src = feed.ctx.createMediaElementSource(audio);    // the song goes to the room, not this phone's speaker
+      feed.proc = feed.ctx.createScriptProcessor(4096, 2, 2);
+      var hush = feed.ctx.createGain();
+      hush.gain.value = 0;
+      feed.src.connect(feed.proc);
+      feed.proc.connect(hush);
+      hush.connect(feed.ctx.destination);
+      feed.proc.onaudioprocess = send;
+    }
+    if (feed.ctx.state === 'suspended') feed.ctx.resume();
+    if (!feed.ws || feed.room !== room.id) openSocket(room.id);
+    return true;
+  }
+  function openSocket(roomId) {
+    if (feed.ws) { try { feed.ws.close(); } catch (e) { /* ignore */ } }
+    var ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host +
+                           '/api/aux/stream?room=' + encodeURIComponent(roomId));
+    ws.binaryType = 'arraybuffer';
+    feed.ws = ws; feed.room = roomId;
+    ws.onopen = function () { ws.send(JSON.stringify({ type: 'format', rate: Math.round(feed.ctx.sampleRate) })); };
+    ws.onclose = function (ev) {
+      if (feed.ws !== ws) return;
+      feed.ws = null;
+      if (ev.code === 4403) { audio.pause(); say('Your turn is over. Thanks for the music!'); }
+      refresh();
+    };
+  }
+  function send(e) {
+    var ws = feed.ws;
+    if (!ws || ws.readyState !== 1) return;
+    var l = e.inputBuffer.getChannelData(0), r = e.inputBuffer.numberOfChannels > 1 ? e.inputBuffer.getChannelData(1) : l;
+    var out = new Int16Array(l.length * 2);
+    for (var i = 0; i < l.length; i++) {
+      var a = Math.max(-1, Math.min(1, l[i])), b = Math.max(-1, Math.min(1, r[i]));
+      out[2 * i] = a < 0 ? a * 32768 : a * 32767;
+      out[2 * i + 1] = b < 0 ? b * 32768 : b * 32767;
+    }
+    if (ws.bufferedAmount < 1 << 20) ws.send(out.buffer);     // a stalled link drops audio instead of piling it up
+  }
+  function stopFeed() {
+    if (feed.ws) { var ws = feed.ws; feed.ws = null; try { ws.close(); } catch (e) { /* ignore */ } }
+    if (!audio.paused) audio.pause();
+    $('auxPlayer').hidden = !(current() && current().mine === 'holding');
+  }
+
+  function refresh() {
+    if (!document.body.classList.contains('in-party') || document.hidden) return Promise.resolve();
+    return call('GET', '/api/aux').then(render, function (e) { if (e.status === 403) card.hidden = true; });
+  }
+  function loop() {
+    clearTimeout(timer);
+    refresh().then(function () { timer = setTimeout(loop, 2500); }, function () { timer = setTimeout(loop, 5000); });
+  }
+  document.addEventListener('wavelength:in', loop);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) loop(); });
+  loop();
 })();
 </script>
 <script>
@@ -991,9 +1317,30 @@
     connect();
   }
 
+  var hereQuiet = false;     // on the host's own laptop, while it plays its own sound straight to its speakers
+  window.wlHereQuiet = function (on) { if (hereQuiet !== !!on) { hereQuiet = !!on; applyGain(); } };
+  window.wlChannel = function () { return channelId; };
+  window.wlSwitchRoom = function (id, name) {
+    if (id === channelId) return;
+    if (!channelName(id)) {                 // a room that started since the list last came: add it now
+      channels = channels.concat([{ id: id, name: name || id }]);
+      renderChannels(channels);
+    }
+    channelId = id;
+    save('channel', channelId);
+    ui.channel.value = id;
+    updateHeader();
+    if (listening) switchChannel();
+  };
+  window.wlListening = function () { return listening; };
+  window.wlPartyName = function () { return partyName || pcName || ''; };
+  window.wlRooms = function (list) {        // the aux's room list keeps this one fresh even while not listening
+    var now = list.map(function (r) { return { id: r.id, name: r.name }; });
+    if (JSON.stringify(now) !== JSON.stringify(channels.map(function (c) { return { id: c.id, name: c.name }; }))) renderChannels(now);
+  };
   function applyGain() {
     if (!gainNode || !ctx) return;
-    var g = muted ? 0 : volume / SHAPER_RANGE;
+    var g = (muted || hereQuiet) ? 0 : volume / SHAPER_RANGE;
     try { gainNode.gain.setTargetAtTime(g, ctx.currentTime, 0.015); }
     catch (e) { gainNode.gain.value = g; }
   }

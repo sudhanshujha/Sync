@@ -145,7 +145,7 @@ def test_create_saves_and_broadcasts(loop, tmp_path):
     drain(listener)
     d = m.create("Kitchen", {"kind": "tone", "freq": 880})
     assert d == {"id": "kitchen", "name": "Kitchen", "source": {"kind": "tone", "freq": 880},
-                 "status": "Idle", "listeners": [], "delay": 120}
+                 "status": "Idle", "side": False, "listeners": [], "delay": 120}
     assert [c["id"] for c in json.loads(path.read_text(encoding="utf-8"))] == ["everything", "kitchen"]
     assert [c["id"] for c in json.loads(drain(listener)[-1])["channels"]] == ["everything", "kitchen"]
 

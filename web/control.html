@@ -44,6 +44,21 @@
   .live { position: sticky; top: 8px; z-index: 5; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
           margin: 18px 0 0; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--card) 92%, transparent);
           backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 1px 0 var(--line) inset, 0 10px 24px -16px rgba(0,0,0,.7); }
+  .air-row { display: flex; align-items: center; gap: 10px; flex: none; }
+  .live .live-dot { display: none; }
+  .live-invite { min-height: 48px; padding: 0 22px; font-size: 16px; }
+  .live.knock .live-text, .live.knock .live-who, .live.knock .live-invite { display: none; }
+  .live.knock .live-knock { flex: 1; justify-content: space-between; padding: 8px 8px 8px 16px; font-size: 16px; }
+  .live.faces .live-text { display: none; }
+  .live.faces .live-who { flex: 1 1 auto; margin: 0; }
+  .air { display: inline-flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 26px; border-radius: 999px; border: 2px solid var(--line);
+         background: var(--surface-2); color: var(--muted); font-size: 18px; font-weight: 800; cursor: pointer; transition: background .3s, color .3s, border-color .3s; }
+  .air[aria-pressed=true] { background: var(--accent); color: var(--accent-fg); border-color: transparent; animation: airPulse 2.4s ease-in-out infinite; }
+  .air.guest { background: rgba(var(--accent-rgb), .15); color: var(--fg); border-color: rgba(var(--accent-rgb), .6); }
+  @keyframes airPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(var(--accent-rgb), .45); } 50% { box-shadow: 0 0 0 10px rgba(var(--accent-rgb), 0); } }
+  @media (prefers-reduced-motion: reduce) { .air[aria-pressed=true] { animation: none; } }
+  .air-speak { min-height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--fg); font-weight: 700; cursor: pointer; }
+  .air-speak:disabled { opacity: .5; cursor: default; }
   .live-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
   .live.on .live-dot { background: var(--accent); box-shadow: 0 0 0 4px rgba(var(--accent-rgb), .18); }
   .live-text { flex: 1 1 200px; min-width: 0; }
@@ -208,7 +223,9 @@
   .speakers .pct { width: 44px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); }
   .speakers li.muted .who, .speakers li.muted .pct { opacity: .5; }
   .speakers .empty { display: block; color: var(--muted); font-size: 14px; }
-  .cmd-open { display: flex; align-items: center; gap: 10px; width: 100%; margin: 0 0 14px; padding: 12px 16px; border-radius: 14px;
+  header.top { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  header.top h1 { flex: 1; }
+  .cmd-open { display: inline-flex; align-items: center; gap: 8px; flex: none; padding: 8px 12px; border-radius: 999px;
               border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
   .cmd-open:hover { color: var(--fg); }
   .cmd-hint { flex: 1; }
@@ -253,6 +270,19 @@
   #hearMeter { margin-top: 10px; }
   #hearMeter span { transition: width .1s; width: 0; }
   .people { list-style: none; margin: 0; padding: 0; }
+  .bell { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 1px 9px; border-radius: 999px; background: var(--warn-bg); color: var(--warn-fg); font-size: 13px; font-weight: 800; vertical-align: middle; animation: bellIn .4s ease-out; }
+  .bell[hidden] { display: none; }
+  @keyframes bellIn { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+  #waitingBox + #guestsBox:not([hidden]) { margin-top: 14px; }
+  .aux-card { margin: 14px 0 0; }
+  .aux-now { display: flex; align-items: center; gap: 12px; }
+  .aux-now .face { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--surface-2); font-size: 22px; }
+  .aux-now .who { flex: 1; min-width: 0; }
+  .aux-now .name { font-weight: 700; }
+  .aux-now .meta { font-size: 13px; color: var(--muted); }
+  .aux-card.guest .face { background: rgba(var(--accent-rgb), .18); }
+  #auxAsks:not(:empty) { margin-top: 10px; }
+  #auxAsks li { border-top: 1px solid var(--line); }
   .people li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
   .people li:first-child { border-top: 0; }
   .people .face { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--surface-2); font-size: 22px; }
@@ -292,13 +322,21 @@
 </head>
 <body>
 <main>
+  <header class="top">
   <h1><svg class="mark" aria-hidden="true" viewBox="0 3 64 22.5"><path fill="currentColor" d="M1.30 20.57L2.14 20.64L2.91 20.73L3.62 20.84L4.26 20.95L4.86 21.08L5.42 21.21L5.95 21.34L6.47 21.48L6.98 21.62L7.50 21.76L8.03 21.90L8.59 22.03L9.18 22.16L9.81 22.28L10.49 22.39L11.22 22.49L12.03 22.56L12.95 22.62L13.79 22.54L14.62 22.27L15.34 21.85L15.98 21.32L16.53 20.72L17.02 20.07L17.46 19.39L17.87 18.70L18.26 18.01L18.65 17.34L19.02 16.70L19.40 16.12L19.77 15.62L20.14 15.20L20.49 14.89L20.83 14.68L21.15 14.57L21.48 14.52L21.98 14.58L22.42 14.75L22.87 15.05L23.33 15.47L23.80 16.03L24.27 16.70L24.74 17.45L25.21 18.27L25.67 19.14L26.15 20.02L26.65 20.90L27.18 21.75L27.76 22.57L28.40 23.32L29.13 23.99L29.97 24.53L30.94 24.90L32.00 25.03L33.06 24.90L34.03 24.53L34.87 23.99L35.60 23.32L36.24 22.57L36.82 21.75L37.35 20.90L37.85 20.02L38.33 19.14L38.79 18.27L39.26 17.45L39.73 16.70L40.20 16.03L40.67 15.47L41.13 15.05L41.58 14.75L42.02 14.58L42.52 14.52L42.85 14.57L43.17 14.68L43.51 14.89L43.86 15.20L44.23 15.62L44.60 16.12L44.98 16.70L45.35 17.34L45.74 18.01L46.13 18.70L46.54 19.39L46.98 20.07L47.47 20.72L48.02 21.32L48.66 21.85L49.38 22.27L50.21 22.54L51.05 22.62L51.97 22.56L52.78 22.49L53.51 22.39L54.19 22.28L54.82 22.16L55.41 22.03L55.97 21.90L56.50 21.76L57.02 21.62L57.53 21.48L58.05 21.34L58.58 21.21L59.14 21.08L59.74 20.95L60.38 20.84L61.09 20.73L61.86 20.64L62.70 20.57L62.70 20.23L61.84 20.18L61.06 20.15L60.33 20.13L59.66 20.13L59.03 20.14L58.43 20.16L57.86 20.20L57.32 20.23L56.78 20.28L56.25 20.32L55.72 20.36L55.18 20.40L54.61 20.42L54.01 20.44L53.37 20.45L52.68 20.44L51.93 20.42L51.15 20.38L50.73 20.31L50.40 20.16L50.07 19.93L49.73 19.61L49.37 19.19L49.00 18.68L48.62 18.10L48.25 17.46L47.86 16.79L47.47 16.10L47.06 15.41L46.62 14.73L46.13 14.08L45.59 13.47L44.96 12.92L44.24 12.48L43.41 12.18L42.48 12.08L41.44 12.20L40.47 12.57L39.63 13.11L38.90 13.78L38.26 14.53L37.68 15.35L37.15 16.20L36.65 17.08L36.17 17.96L35.71 18.83L35.24 19.65L34.77 20.40L34.30 21.07L33.83 21.63L33.37 22.05L32.92 22.35L32.48 22.52L32.00 22.57L31.52 22.52L31.08 22.35L30.63 22.05L30.17 21.63L29.70 21.07L29.23 20.40L28.76 19.65L28.29 18.83L27.83 17.96L27.35 17.08L26.85 16.20L26.32 15.35L25.74 14.53L25.10 13.78L24.37 13.11L23.53 12.57L22.56 12.20L21.52 12.08L20.59 12.18L19.76 12.48L19.04 12.92L18.41 13.47L17.87 14.08L17.38 14.73L16.94 15.41L16.53 16.10L16.14 16.79L15.75 17.46L15.38 18.10L15.00 18.68L14.63 19.19L14.27 19.61L13.93 19.93L13.60 20.16L13.27 20.31L12.85 20.38L12.07 20.42L11.32 20.44L10.63 20.45L9.99 20.44L9.39 20.42L8.82 20.40L8.28 20.36L7.75 20.32L7.22 20.28L6.68 20.23L6.14 20.20L5.57 20.16L4.97 20.14L4.34 20.13L3.67 20.13L2.94 20.15L2.16 20.18L1.30 20.23Z"/><path fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" d="M28.6 16.1A3.55 3.55 0 0 1 35.4 16.1M25.3 12A8.9 8.9 0 0 1 38.7 12M22.3 9.4A12 12 0 0 1 41.7 9.4"/></svg>Wavelength</h1>
-  <p class="sub" id="pc">Control page</p>
+    <button type="button" class="cmd-open" id="cmdOpen" aria-haspopup="dialog" aria-label="Do something (⌘K)" title="Do something">
+      <span aria-hidden="true">✨</span><kbd id="cmdKey">⌘K</kbd></button>
+  </header>
   <p class="warn" id="error" hidden></p>
 
   <div class="live" id="liveBar" aria-live="polite">
+    <div class="air-row">
+      <button type="button" class="air" id="onAir" aria-pressed="false" title="On air or just you (⌘⇧A)">🎧 Just me</button>
+      <button type="button" class="air-speak" id="laptopToo" hidden title="Play on this laptop's speakers too, or only on the phones">🔊 Laptop too</button>
+    </div>
     <span class="live-dot" id="liveDot"></span>
     <span class="live-text"><strong id="liveTitle">Starting…</strong> <span id="liveSub"></span></span>
+    <button type="button" class="primary live-invite" id="liveInvite" hidden>📨 Invite</button>
     <span class="live-knock" id="liveKnock" hidden>
       <span id="liveKnockText"></span>
       <button type="button" class="primary" id="liveLetIn">Let in</button>
@@ -306,9 +344,6 @@
     <span class="live-who" id="liveWho" aria-label="Who's here"></span>
   </div>
 
-  <button type="button" class="cmd-open" id="cmdOpen" aria-haspopup="dialog">
-    <span aria-hidden="true">✨</span><span class="cmd-hint">What do you want to do?</span><kbd id="cmdKey">⌘K</kbd>
-  </button>
   <div class="cmd" id="cmd" hidden role="dialog" aria-modal="true" aria-label="Do something">
     <div class="cmd-box">
       <input id="cmdFind" type="text" placeholder="Pick one, or type a few letters to narrow it down" autocomplete="off" aria-controls="cmdList">
@@ -344,13 +379,35 @@
       <strong>Settings</strong></button>
   </div>
 
-  <h2>👥 People</h2>
+  <div class="card aux-card" id="auxCard">
+    <div class="aux-now">
+      <span class="face" id="auxFace" aria-hidden="true">💻</span>
+      <div class="who"><div class="name" id="auxTitle">This laptop has the aux</div>
+        <div class="meta" id="auxSub">Guests can ask to play songs from their phones.</div></div>
+      <button type="button" id="auxTake" hidden>↩ Take back</button>
+    </div>
+    <ul class="people" id="auxAsks"></ul>
+    <p class="note" id="auxNext" hidden></p>
+    <p class="note" id="auxHere" hidden>🔊 To hear guests on this laptop too, <a href="/" target="_blank" rel="noopener">open the listening page</a> and tap Start. It stays quiet while the laptop plays its own sound.</p>
+    <div id="auxRoomsBox" hidden>
+      <div class="door-sub"><span>🎧 Side rooms</span></div>
+      <ul class="people" id="auxRooms"></ul>
+    </div>
+  </div>
+
+  <div id="peopleBox" hidden>
+  <h2 id="peopleHead">👥 People <span class="bell" id="peopleBell" hidden></span></h2>
   <div class="card" id="peopleCard">
-    <div class="door-sub"><span id="waitingTitle">Waiting</span><button type="button" id="admitHeard" hidden></button></div>
-    <p class="note" id="lobbyHint" hidden style="margin:0 0 8px">🎤 Turn on Listen for knocks in Settings to see who’s in the room.</p>
-    <ul class="people" id="lobby"></ul>
-    <div class="door-sub"><span id="guestsTitle">In the party</span></div>
-    <ul class="people" id="guests"></ul>
+    <div id="waitingBox">
+      <div class="door-sub"><span id="waitingTitle">Waiting</span><button type="button" id="admitHeard" hidden></button></div>
+      <p class="note" id="lobbyHint" hidden style="margin:0 0 8px">🎤 Turn on Listen for knocks in Settings to see who’s in the room.</p>
+      <ul class="people" id="lobby"></ul>
+    </div>
+    <div id="guestsBox">
+      <div class="door-sub"><span id="guestsTitle">In the party</span></div>
+      <ul class="people" id="guests"></ul>
+    </div>
+  </div>
   </div>
   </section>
 
@@ -539,6 +596,7 @@
 
   <h3>💻 This laptop</h3>
   <div class="card">
+    <p class="note" id="pc" style="margin:0 0 12px">Control page</p>
     <label class="switch">
       <span class="row-title"><span class="ic" aria-hidden="true">🔇</span>Silence this laptop<button type="button" class="info" aria-label="About silencing this laptop" aria-expanded="false" aria-controls="silenceNote">ⓘ</button></span>
       <input type="checkbox" id="silence" aria-label="Silence this laptop's speakers">
@@ -687,8 +745,101 @@
     return String(src.kind);
   }
 
+  // ---- On air: does this laptop's own sound go out to the phones? Starts as Just me until the host taps it.
+  function renderOnAir() {
+    var b = $('onAir'), on = state.onAir === true, n = 0;
+    state.channels.forEach(function (ch) { n += ch.listeners.length; });
+    var A = state.aux, main = A && A.rooms.filter(function (r) { return r.id === A.main; })[0];
+    var guest = main && main.holder;
+    b.setAttribute('aria-pressed', on && !guest ? 'true' : 'false');
+    b.classList.toggle('guest', !!guest);
+    b.textContent = guest ? '📡 ' + guest.name + '’s phone'
+      : on ? '📡 On air' + (n ? ' · ' + n : '') : '🎧 Just me';
+    b.setAttribute('aria-label', guest ? guest.name + ' is playing from their phone. This laptop is ' + (on ? 'on air' : 'just you') + '.'
+      : on ? 'On air: everything this laptop plays goes to ' + n + (n === 1 ? ' phone' : ' phones') + '. Tap for just you.'
+      : 'Just you: this laptop’s sound stays here. Tap to go on air.');
+    var t = $('laptopToo');
+    t.hidden = state.silenced === null;
+    t.disabled = state.silenced === null;
+    t.textContent = state.silenced ? '🔇 Phones only' : '🔊 Laptop too';
+  }
+  function toggleOnAir() {
+    var on = state.onAir !== true;
+    state.onAir = on;
+    renderOnAir();
+    api('POST', '/api/on-air', { on: on }).then(refresh, function (e) { state.onAir = !on; renderOnAir(); fail(e); });
+  }
+  $('onAir').addEventListener('click', toggleOnAir);
+  $('laptopToo').addEventListener('click', function () {
+    api('POST', '/api/silence', { on: !state.silenced }).then(refresh, fail);
+  });
+  document.addEventListener('keydown', function (e) {
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'a' || e.key === 'A')) { e.preventDefault(); if (state) toggleOnAir(); }
+  });
+
+  // ---- the aux: who plays into the main room, who's asking, who's next, and guests' side rooms
+  function auxWho(p) { return (p.emoji ? p.emoji + ' ' : '') + p.name; }
+  function renderAux() {
+    var A = state.aux;
+    $('auxCard').hidden = !A;
+    if (!A) return;
+    var main = A.rooms.filter(function (r) { return r.id === A.main; })[0];
+    var h = main.holder;
+    $('auxCard').classList.toggle('guest', !!h);
+    $('auxFace').textContent = h ? h.emoji || '🎸' : '💻';
+    $('auxTitle').textContent = h ? h.name + ' has the aux' : 'This laptop has the aux';
+    $('auxSub').textContent = h ? (main.playing ? 'Playing from their phone now.' : 'Picking a song… your music plays until they start.')
+      : 'Guests can ask to play songs from their phones.';
+    $('auxTake').hidden = !h;
+    $('auxHere').hidden = !(h || main.queue.length || main.asks.length);
+    var key = JSON.stringify([main.asks, main.queue]);
+    var asks = $('auxAsks');
+    if (asks.getAttribute('data-key') !== key) {
+      asks.setAttribute('data-key', key);
+      clear(asks);
+      main.asks.forEach(function (p) {
+        var li = node('li');
+        li.appendChild(node('span', 'face', p.emoji || '🙋'));
+        var who = node('div', 'who');
+        who.appendChild(node('div', 'name', p.name));
+        who.appendChild(node('div', 'meta', h ? 'wants to play next' : 'wants to play'));
+        li.appendChild(who);
+        var yes = node('button', 'primary', h ? 'Add to line' : 'Let play'), no = node('button', '', 'Not now');
+        yes.addEventListener('click', function () { api('POST', '/api/aux/approve', { who: p.key }).then(refresh, fail); });
+        no.addEventListener('click', function () { api('POST', '/api/aux/decline', { who: p.key }).then(refresh, fail); });
+        li.appendChild(yes); li.appendChild(no);
+        asks.appendChild(li);
+      });
+    }
+    $('auxNext').hidden = !main.queue.length;
+    $('auxNext').textContent = '⏳ Up next: ' + main.queue.map(auxWho).join(', then ');
+    var sides = A.rooms.filter(function (r) { return r.side; }), rooms = $('auxRooms');
+    $('auxRoomsBox').hidden = !sides.length;
+    var rkey = JSON.stringify(sides);
+    if (rooms.getAttribute('data-key') !== rkey) {
+      rooms.setAttribute('data-key', rkey);
+      clear(rooms);
+      sides.forEach(function (r) {
+        var li = node('li');
+        li.appendChild(node('span', 'face', '🎧'));
+        var who = node('div', 'who');
+        who.appendChild(node('div', 'name', r.name));
+        who.appendChild(node('div', 'meta', 'by ' + auxWho(r.owner) + ' · ' + r.listeners + ' listening' +
+          (r.holder && r.holder.name !== r.owner.name ? ' · ' + r.holder.name + ' playing' : '')));
+        li.appendChild(who);
+        var close = node('button', '', 'Close');
+        close.addEventListener('click', function () { api('POST', '/api/rooms/' + encodeURIComponent(r.id) + '/close', {}).then(refresh, fail); });
+        li.appendChild(close);
+        rooms.appendChild(li);
+      });
+    }
+  }
+  $('auxTake').addEventListener('click', function () { api('POST', '/api/aux/take-back', {}).then(refresh, fail); });
+
   function renderState() {
-    $('pc').textContent = lastLobby && lastLobby.party ? lastLobby.party + ' · on ' + state.pc : 'Control page · ' + state.pc;
+    renderAux();
+    renderOnAir();
+    $('pc').textContent = 'Name on the network: ' + state.pc;
 
     var urls = $('urls');
     clear(urls);
@@ -787,8 +938,9 @@
     channelsKey = key;
     var list = $('channels');
     clear(list);
-    var only = state.channels.length === 1;
-    state.channels.forEach(function (ch) {
+    var mine = state.channels.filter(function (ch) { return !ch.side; });   // guests' side rooms live on the aux card
+    var only = mine.length === 1;
+    mine.forEach(function (ch) {
       var li = node('li');
       var main = node('div', 'ch-main');
       var title = node('div', 'ch-name');
@@ -1099,13 +1251,15 @@
     });
     lobbySeen = fresh;
     $('lobbyHint').hidden = !d.waiting.length || !!(hear && hear.ctx);
-    if (!d.waiting.length) lobby.appendChild(node('li', 'empty', d.mode === 'ask' ? 'Nobody is knocking.' : 'Nobody is waiting.'));
-    $('waitingTitle').textContent = 'Waiting' + (d.waiting.length ? ' (' + d.waiting.length + ')' : '');
+    $('waitingBox').hidden = !d.waiting.length;          // nobody knocking: nothing to show
+    $('waitingTitle').textContent = '🚪 Wants in (' + d.waiting.length + ')';
+    $('peopleBell').hidden = !d.waiting.length;
+    $('peopleBell').textContent = '🔔 ' + d.waiting.length;
+    $('peopleBox').hidden = !d.waiting.length && !d.guests.length;
     var heard = d.waiting.filter(function (v) { return v.heard; }).length;
     $('admitHeard').hidden = heard < 2;
     $('admitHeard').textContent = 'Let in all ' + heard + ' in the room';
     document.title = (d.waiting.length ? '(' + d.waiting.length + ') ' : '') + (d.party ? d.party + ' · Wavelength' : baseTitle);
-    if (state && state.pc) $('pc').textContent = d.party ? d.party + ' · on ' + state.pc : 'Control page · ' + state.pc;
     renderParty(d);
 
     var guests = $('guests');
@@ -1119,8 +1273,8 @@
                   { label: 'Remove', cls: 'danger', path: '/api/guests/' + v.id + '/remove' }]
       }));
     });
-    if (!d.guests.length) guests.appendChild(node('li', 'empty', 'No guests yet.'));
-    $('guestsTitle').textContent = 'In the party' + (d.guests.length ? ' (' + d.guests.length + ')' : '');
+    $('guestsBox').hidden = !d.guests.length;
+    $('guestsTitle').textContent = 'In the party (' + d.guests.length + ')';
   }
 
   // ---- views: home (the now card, tiles and people) and one view per tile, plus Settings for everything else.
@@ -1181,26 +1335,29 @@
     state.channels.forEach(function (ch) { n += ch.listeners.length; if (ch.listeners.length && !loud) loud = ch; });
     var L = lastLobby || {}, waiting = L.waiting || [], guests = L.guests || [];
     var req = state.requests && state.requests.playing, watching = watch && watch.on;
-    $('liveBar').className = 'live' + (n || watching ? ' on' : '');
+    var mode = waiting.length ? 'knock' : watching || n ? 'playing' : guests.length ? 'faces' : 'empty';
+    $('liveBar').className = 'live ' + mode + (n || watching ? ' on' : '');
+    $('liveInvite').hidden = mode !== 'empty';
     // the first line: what everyone is hearing or watching, in party words
     // the first line: what everyone is hearing or watching, then a few icon-and-number chips
     var chips = [];   // [icon, number or word, words for screen readers]
     if (watching) {
       var screens = (watch.watching || []).length, counting = watch.playing && watch.at > Date.now() / 1000;
-      $('liveTitle').textContent = (counting ? 'Counting down: ' : watch.playing ? 'Watching ' : 'Paused: ') + watch.title;
+      $('liveTitle').textContent = (counting ? 'Counting down: ' : watch.playing ? '🎬 ' : 'Paused: ') + watch.title;
       if (watch.kind === 'youtube') chips.push(['▶️', 'YouTube', '']);
       else if (watch.kind === 'elsewhere') chips.push(['🍿', watch.app, '']);
       chips.push(['🖥️', screens, screens === 1 ? 'screen' : 'screens']);
     } else if (n) {
-      $('liveTitle').textContent = req ? 'Playing ' + req.text : 'Playing ' + (loud.source.kind === 'everything' ? 'this laptop’s sound' : loud.name);
+      var auxMain = state.aux && state.aux.rooms.filter(function (r) { return r.id === state.aux.main; })[0];
+      var guestDj = auxMain && auxMain.holder && auxMain.playing ? auxMain.holder : null;
+      $('liveTitle').textContent = guestDj ? '🎸 ' + guestDj.name + '’s phone'
+        : state.onAir === false ? '⏸ Paused for the phones'
+        : '▶ ' + (req ? req.text : loud.source.kind === 'everything' ? 'This laptop’s sound' : loud.name);
       chips.push(['📱', n, n === 1 ? 'phone' : 'phones']);
       if (req) chips.push([req.emoji, req.by, 'asked for it']);
     } else {
-      $('liveTitle').textContent = lastLobby && lastLobby.party ? lastLobby.party + ' is ready' : 'Ready';
-      chips.push(guests.length ? ['🔇', 'Nothing playing', ''] : ['📨', 'Invite people', '']);
+      $('liveTitle').textContent = lastLobby && lastLobby.party ? lastLobby.party : 'Your party';
     }
-    if (guests.length) chips.push(['👥', guests.length, guests.length === 1 ? 'guest' : 'guests']);
-    if (waiting.length) chips.push(['🚪', waiting.length, 'knocking']);
     var sub = $('liveSub'), subKey = JSON.stringify(chips);
     if (sub.getAttribute('data-key') !== subKey) {
       sub.setAttribute('data-key', subKey);
@@ -1216,24 +1373,25 @@
     if (who.getAttribute('data-key') !== key) {
       who.setAttribute('data-key', key);
       clear(who);
-      var MAX = 6;
+      var MAX = 3;
       guests.slice(0, MAX).forEach(function (g) {
         var f = node('span', 'face' + (g.connected ? '' : ' off'), g.emoji + ' ' + g.name + (g.cohost ? ' ★' : ''));
         f.title = g.connected ? g.name + ' is listening' : g.name + ' is in, not listening right now';
         who.appendChild(f);
       });
-      if (guests.length > MAX) who.appendChild(node('span', 'more', '+' + (guests.length - MAX) + ' more'));
+      if (guests.length > MAX) who.appendChild(node('span', 'more', '+' + (guests.length - MAX)));
 
     }
     $('liveKnock').hidden = !waiting.length;
     renderTiles();
     if (waiting.length) {
       var v = waiting[0];
-      $('liveKnockText').textContent = '🚪 ' + v.emoji + ' ' + v.name + (v.heard ? ' ✓' : '') +
-        (waiting.length > 1 ? ' +' + (waiting.length - 1) : '');
+      $('liveKnockText').textContent = '🚪 ' + v.emoji + ' ' + v.name + (v.heard ? ' ✓' : '') + ' wants in' +
+        (waiting.length > 1 ? ' (+' + (waiting.length - 1) + ' more)' : '');
       $('liveLetIn').setAttribute('data-id', v.id);
     }
   }
+  $('liveInvite').addEventListener('click', function () { showView('invite'); });
   $('liveLetIn').addEventListener('click', function () {
     var id = this.getAttribute('data-id');
     if (id) doorAction('/api/lobby/' + id + '/admit');
@@ -1386,6 +1544,8 @@
     (L.guests || []).forEach(function (v) {
       add('Guests', '👋', 'Remove ' + v.name, function () { doorAction('/api/guests/' + v.id + '/remove'); });
     });
+    add('Sound', state && state.onAir ? '🎧' : '📡', state && state.onAir ? 'Just me: stop sending this laptop’s sound' : 'Go on air: send this laptop’s sound',
+        toggleOnAir, '⌘⇧A');
     add('Sound', '🎯', 'Sync the room', function () { showView('sync'); $('syncBtn').click(); }, 'lines every speaker up');
     add('Sound', '🔈', 'Set each device’s volume', go('settings', 'speakers'));
     add('Talk', '🎵', 'See song requests', go('requests'));
